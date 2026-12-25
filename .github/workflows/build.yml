@@ -1,0 +1,54 @@
+name: Construire les exécutables
+on:
+  workflow_dispatch:
+  push:
+    tags: ["v*"]
+jobs:
+  build:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - {os: windows-latest, name: Windows}
+          - {os: macos-latest, name: macOS-AppleSilicon}
+          - {os: macos-15-intel, name: macOS-Intel}
+          - {os: ubuntu-22.04, name: Linux}
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: {python-version: "3.12"}
+      - run: pip install -r requirements.txt pyinstaller
+      - if: runner.os != 'Linux'
+        run: pip install pywebview
+      - run: python build_desktop.py
+      - if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $p = Start-Process dist/SQL-Atelier.exe -ArgumentList --check -Wait -PassThru
+          if ($p.ExitCode -ne 0) { exit 1 }
+          Compress-Archive dist/*.exe SQL-Atelier-${{ matrix.name }}.zip
+      - if: runner.os == 'macOS'
+        run: |
+          dist/SQL-Atelier.app/Contents/MacOS/SQL-Atelier --check
+          ditto -c -k --keepParent dist/SQL-Atelier.app SQL-Atelier-${{ matrix.name }}.zip
+      - if: runner.os == 'Linux'
+        run: |
+          dist/SQL-Atelier --check
+          tar -czf SQL-Atelier-${{ matrix.name }}.tar.gz -C dist SQL-Atelier sql-atelier-mcp
+      - uses: actions/upload-artifact@v4
+        with:
+          name: SQL-Atelier-${{ matrix.name }}
+          path: SQL-Atelier-${{ matrix.name }}.*
+  vscode:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: {node-version: "22"}
+      - run: |
+          mkdir -p vscode/server
+          cp app.py features.py advanced.py engines.py mcp_server.py index.html lot*.js requirements.txt vscode/server/
+          cd vscode && npx --yes @vscode/vsce package --allow-missing-repository --skip-license -o ../sql-atelier.vsix
+      - uses: actions/upload-artifact@v4
+        with: {name: SQL-Atelier-VSCode, path: sql-atelier.vsix}

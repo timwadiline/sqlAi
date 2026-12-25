@@ -1,0 +1,68 @@
+# SQL Atelier
+
+Client local pour SQLite, PostgreSQL, MySQL/MariaDB, Redis, MongoDB et Redshift.
+
+## Lancer
+Python 3.9 ou plus récent. Dans ce dossier :
+
+    pip install -r requirements.txt     # inutile pour SQLite seul
+    python app.py                       # ou python3 app.py
+
+Le navigateur s'ouvre tout seul. Sinon, copiez l'adresse affichée (avec la partie après #).
+
+## Utilisation
+- Ctrl/Cmd + Entrée : exécute la sélection, ou tout l'éditeur.
+- Ctrl/Cmd + Maj + F : formate le SQL. Ctrl/Cmd + S : ajoute aux favoris.
+- Autocomplétion des tables et colonnes : flèches, puis Tab ou Entrée.
+- « Ouvrir » à côté d'une table : parcours par pages de 100 lignes.
+- Double-clic sur une cellule : détail. La modification n'est possible que dans une table ouverte
+  avec « Ouvrir » et dotée d'une clé primaire. Elle est enregistrée immédiatement, sauf si une
+  transaction est en cours (Begin).
+- Graphique en barres, filtre des résultats, copie, export CSV et JSON.
+- Couleur selon l'environnement. Une confirmation est demandée avant DROP, TRUNCATE, DELETE ou
+  UPDATE sans WHERE, et avant les écritures courantes en production. Ce n'est qu'un garde-fou.
+
+## À savoir
+- Le serveur n'écoute que sur votre machine (127.0.0.1) et exige un jeton tiré à chaque lancement.
+- Les connexions enregistrées sont dans ~/.sql-atelier.json, sans les mots de passe.
+- L'historique, les favoris et les onglets restent dans le navigateur : n'y laissez pas de secrets.
+- « Lecture seule » évite les erreurs, mais le SQL peut la désactiver. Pour une vraie protection,
+  utilisez un compte de base qui n'a que le droit de lire.
+- La limite de lignes porte sur l'affichage. Sur PostgreSQL et MySQL, tout le résultat est d'abord
+  chargé en mémoire : ajoutez LIMIT sur les grosses tables. Filtre, tri, graphique et export portent sur les lignes affichées.
+- SSL « exiger » (MySQL) chiffre la connexion sans vérifier le certificat.
+
+## Fonctions avancées
+- Grille d'une table ouverte : ajouter, dupliquer, supprimer (clic sur le n° de ligne), importer CSV/JSON.
+- Ctrl/Cmd + K : palette. Alt + T / Alt + W : nouvel onglet / fermer.
+- Relations, Explain (avec référence pour comparer), Concepteur, Performance.
+- Tunnel SSH : par clé ou agent SSH. Connectez-vous une première fois avec `ssh` pour accepter l'hôte.
+- Sauvegardes dans ~/sql-atelier-backups. PostgreSQL et MySQL demandent pg_dump/psql ou mysqldump/mysql.
+  Une copie est faite avant chaque restauration, mais elle ne supprime pas les objets créés depuis :
+  testez d'abord la restauration sur une base d'essai.
+
+## Autres moteurs
+- Redis : une commande par ligne. MongoDB : une commande JSON, ex. {"find": "clients", "filter": {}}.
+- MongoDB a été testé avec un simulateur (mongomock), pas un vrai serveur.
+- Redshift n'a pas été testé contre un vrai cluster ; ni diagramme, ni Explain, ni sauvegarde.
+
+## Serveur MCP (assistant IA, lecture seule)
+    claude mcp add sql-atelier -- python /chemin/vers/mcp_server.py --allow "nom de connexion"
+Connexions SQL enregistrées seulement. Mot de passe : variable SQL_ATELIER_PASSWORD.
+Les résultats sont transmis à l'assistant. Utilisez un compte de base en lecture seule : une fonction
+SQL appelée par un SELECT peut avoir des effets que ce garde-fou ne bloque pas.
+
+## Exécutables Windows, macOS et Linux
+PyInstaller ne construit que pour le système sur lequel il tourne.
+
+Avec GitHub :
+1. Créez un dépôt et envoyez-y le contenu de ce dossier, y compris le dossier caché .github.
+2. Onglet « Actions » > « Construire les exécutables » > « Run workflow ».
+3. À la fin, téléchargez les fichiers dans la section « Artifacts » de l'exécution.
+
+Sur votre machine : voir le début de build_desktop.py.
+
+Les exécutables ne sont pas signés. Windows SmartScreen : « Informations complémentaires » puis
+« Exécuter quand même ». macOS : clic droit > Ouvrir, ou Réglages > Confidentialité et sécurité
+> Ouvrir quand même. Ne le faites que pour des fichiers que vous avez construits ou dont vous
+connaissez l'origine.

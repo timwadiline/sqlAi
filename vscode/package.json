@@ -1,0 +1,20 @@
+{
+  "name": "sql-atelier",
+  "displayName": "SQL Atelier",
+  "description": "Client SQL local dans un onglet VS Code",
+  "version": "0.1.0",
+  "publisher": "local",
+  "license": "UNLICENSED",
+  "engines": {"vscode": "^1.80.0"},
+  "categories": ["Other"],
+  "main": "./extension.js",
+  "activationEvents": [],
+  "extensionKind": ["ui"],
+  "capabilities": {"untrustedWorkspaces": {"supported": false}},
+  "contributes": {
+    "commands": [{"command": "sqlAtelier.open", "title": "SQL Atelier : Ouvrir"}],
+    "configuration": {"title": "SQL Atelier", "properties": {
+      "sqlAtelier.pythonPath": {"type": "string", "scope": "machine", "default": "", "description": "Chemin de Python 3.9+ (vide : python sous Windows, python3 ailleurs)"}
+    }}
+  }
+}

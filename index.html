@@ -1,0 +1,547 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>SQL Atelier</title>
+<style>
+:root{color-scheme:light;--bg:#ffffff;--panel:#f4f5f9;--raise:#eceef4;--line:#e0e2ea;--text:#1b1d28;--dim:#6b7085;--accent:#4f46e5;--on:#ffffff;--soft:#eeedfd;--kw:#4338ca;--str:#b4235a;--num:#0f766e;--com:#8a8fa3;--err:#c02626;--env:var(--accent)}
+:root[data-theme=dark]{color-scheme:dark;--bg:#12131a;--panel:#181a23;--raise:#222533;--line:#2b2e3d;--text:#e5e7f0;--dim:#9297ad;--accent:#8b85ff;--on:#12131a;--soft:#26264a;--kw:#a5a1ff;--str:#ff8fb1;--num:#5eead4;--com:#6d728a;--err:#ff8585}
+*{box-sizing:border-box}[hidden]{display:none!important}
+body{margin:0;height:100vh;display:grid;grid-template-columns:var(--side,280px) 4px 1fr;grid-template-rows:3px 1fr 26px;background:var(--bg);color:var(--text);font:13px/1.4 system-ui,-apple-system,"Segoe UI",sans-serif}
+#envbar{grid-column:1/-1;background:var(--env)}
+button,select,input,textarea{font:inherit;color:inherit;background:var(--bg);border:1px solid var(--line);border-radius:7px;padding:5px 10px}
+button{cursor:pointer;white-space:nowrap}button:hover:not(:disabled){background:var(--raise)}button:disabled{opacity:.4;cursor:default}
+:focus-visible{outline:2px solid var(--accent);outline-offset:1px}
+button.primary,button.primary:hover:not(:disabled){background:var(--accent);border-color:var(--accent);color:var(--on);font-weight:600}
+.flat{border-color:transparent;background:transparent}
+aside{background:var(--panel);display:flex;flex-direction:column;gap:10px;padding:12px;min-height:0;min-width:0}
+.brand{display:flex;align-items:center;gap:8px;font-weight:700;font-size:15px}.brand i{width:22px;height:22px;border-radius:7px;background:var(--accent)}.brand button{margin-left:auto}
+.row{display:flex;gap:6px;align-items:center}.row>select{flex:1;min-width:0}
+.pills{display:flex;background:var(--raise);border-radius:8px;padding:3px}.pills button{flex:1;border:0;background:transparent}.pills button.on{background:var(--bg);font-weight:600}
+#side{overflow:auto;flex:1;min-height:0}
+summary{cursor:pointer;padding:4px 2px;white-space:nowrap;border-radius:6px;list-style-position:inside}summary:hover{background:var(--raise)}
+.col{padding:1px 0 1px 24px;color:var(--dim);white-space:nowrap;font:12px ui-monospace,Menlo,Consolas,monospace;cursor:pointer}.col b{color:var(--accent);font-weight:600}
+.open{float:right;padding:0 7px;font-size:11px}
+.item{display:flex;gap:4px;align-items:center;margin-bottom:4px}.item button:first-child{flex:1;text-align:left;overflow:hidden;text-overflow:ellipsis}
+.empty{color:var(--dim);padding:14px 4px}
+#vsplit{cursor:col-resize;background:var(--line);width:1px;justify-self:center;box-shadow:0 0 0 1px transparent}
+main{display:flex;flex-direction:column;min-width:0;min-height:0}
+#tabs{display:flex;gap:2px;padding:6px 8px 0;background:var(--panel);overflow-x:auto;flex:none}
+#tabs button{border-radius:8px 8px 0 0;border:0;background:transparent;color:var(--dim)}#tabs button.on{background:var(--bg);color:var(--text);font-weight:600}#tabs span{margin-left:10px}
+.bar{display:flex;gap:6px;align-items:center;flex-wrap:wrap;padding:7px 10px;border-bottom:1px solid var(--line);flex:none}
+.sep{width:1px;height:20px;background:var(--line);margin:0 4px}.push{margin-left:auto}
+#editor{position:relative;height:var(--edit,36%);min-height:70px;flex:none}
+#editor pre,#editor textarea{position:absolute;inset:0;margin:0;padding:12px 16px;font:13px/20px ui-monospace,Menlo,Consolas,monospace;white-space:pre;tab-size:4;overflow:auto;border:0;border-radius:0;font-variant-ligatures:none}
+#editor textarea{background:transparent;color:transparent;caret-color:var(--text);resize:none;outline:0;width:100%;height:100%}#editor textarea::placeholder{color:var(--dim)}
+.k{color:var(--kw);font-weight:600}.s{color:var(--str)}.n{color:var(--num)}.c{color:var(--com);font-style:italic}
+#hsplit{height:5px;cursor:row-resize;border-block:2px solid var(--bg);background:var(--line);flex:none}
+#out{flex:1;overflow:auto;min-height:0}
+table{border-collapse:separate;border-spacing:0;font:12px ui-monospace,Menlo,Consolas,monospace}
+th,td{border-right:1px solid var(--line);border-bottom:1px solid var(--line);padding:5px 12px;max-width:380px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;text-align:left}
+th{position:sticky;top:0;background:var(--panel);cursor:pointer;z-index:1}
+tbody tr:hover td{background:var(--soft)}td.num{text-align:right;color:var(--num)}td.null{color:var(--com);font-style:italic}td.idx{color:var(--com);text-align:right;background:var(--panel)}
+.msg{padding:16px}.err{color:var(--err);white-space:pre-wrap;font-family:ui-monospace,monospace}
+.welcome{height:100%;display:grid;place-content:center;text-align:center;gap:10px;color:var(--dim)}kbd{border:1px solid var(--line);border-bottom-width:2px;border-radius:5px;padding:0 5px;font-size:11px}
+.chart{padding:12px 16px;display:grid;grid-template-columns:minmax(80px,220px) 1fr auto;gap:5px 10px;align-items:center}.chart span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.chart i{display:block;height:14px;border-radius:4px;background:var(--accent);min-width:2px}.chart i.neg{background:var(--str)}
+footer{grid-column:1/-1;display:flex;gap:14px;align-items:center;padding:0 12px;background:var(--panel);border-top:1px solid var(--line);color:var(--dim);font-size:12px;white-space:nowrap;overflow:hidden}
+#badge{font-weight:700;color:var(--env)}
+#ac{position:fixed;z-index:5;margin:0;padding:4px;list-style:none;background:var(--bg);border:1px solid var(--line);border-radius:8px;box-shadow:0 8px 24px #0003;min-width:200px;font:12px ui-monospace,monospace}
+#ac li{padding:3px 8px;border-radius:5px;display:flex;justify-content:space-between;gap:16px;cursor:pointer}#ac li.on{background:var(--soft)}#ac small{color:var(--dim)}
+dialog{background:var(--bg);color:var(--text);border:1px solid var(--line);border-radius:14px;width:460px;max-width:95vw;padding:20px;box-shadow:0 20px 60px #0005}dialog::backdrop{background:#0007}
+dialog h3{margin:0 0 12px}dialog label{display:grid;grid-template-columns:110px 1fr;align-items:center;margin:7px 0}dialog label.check{display:flex;gap:8px}
+.actions{display:flex;gap:8px;justify-content:flex-end;margin:16px 0 0}
+#value{width:100%;min-height:150px;font:12px ui-monospace,monospace}
+</style>
+</head>
+<body>
+<div id="envbar"></div>
+<aside>
+  <div class="brand"><i></i>SQL Atelier <small style="color:var(--dim)">v3</small><button id="theme" class="flat" title="Thème clair ou sombre">◐</button></div>
+  <div class="row"><select id="conns" aria-label="Connexion active"></select><button id="close" title="Fermer la connexion">⏏</button></div>
+  <div class="row"><button id="new" class="primary" style="flex:1">+ Connexion</button><button id="refresh" title="Actualiser le schéma">↻</button></div>
+  <div class="pills"><button data-view="tables" class="on">Tables</button><button data-view="saved">Favoris</button><button data-view="history">Historique</button></div>
+  <input id="filter" placeholder="Rechercher…">
+  <div id="side"></div>
+</aside>
+<div id="vsplit"></div>
+<main>
+  <div id="tabs"></div>
+  <div class="bar">
+    <button id="run" class="primary" title="Ctrl/Cmd + Entrée">▶ Exécuter</button>
+    <button id="stop" disabled>■ Annuler</button>
+    <select id="limit" aria-label="Lignes affichées"><option value="100">100 lignes</option><option value="500" selected>500 lignes</option><option value="5000">5 000 lignes</option><option value="0">Toutes</option></select>
+    <select id="timeout" aria-label="Délai maximal"><option value="10">10 s</option><option value="30" selected>30 s</option><option value="300">5 min</option><option value="0">Sans délai</option></select>
+    <span class="sep"></span>
+    <button id="format" class="flat" title="Ctrl/Cmd + Maj + F">Formater</button><button id="explain" class="flat">Explain</button><button id="star" class="flat" title="Ctrl/Cmd + S">☆ Favori</button>
+    <span class="push"></span>
+    <button data-tx="BEGIN" class="flat">Begin</button><button data-tx="COMMIT" class="flat">Commit</button><button data-tx="ROLLBACK" class="flat">Rollback</button>
+  </div>
+  <div id="editor"><pre id="hl" aria-hidden="true"></pre><textarea id="sql" spellcheck="false" wrap="off" placeholder="Écrivez votre SQL ici…"></textarea></div>
+  <div id="hsplit"></div>
+  <div class="bar">
+    <div class="pills"><button data-mode="table" class="on">Tableau</button><button data-mode="chart">Graphique</button></div>
+    <select id="rset" aria-label="Jeu de résultats" hidden></select>
+    <input id="rfilter" placeholder="Filtrer les résultats…">
+    <span id="axes" hidden><select id="ax" aria-label="Libellés"></select> <select id="ay" aria-label="Valeurs"></select></span>
+    <span id="pager" hidden><button id="prev">‹</button> <span id="page"></span> <button id="next">›</button></span>
+    <span class="push"></span>
+    <button id="copy" disabled>Copier</button><button id="csv" disabled>CSV</button><button id="json" disabled>JSON</button>
+  </div>
+  <div id="out"></div>
+</main>
+<footer><span id="badge">Hors ligne</span><span id="where"></span><span id="status" class="push" role="status"></span></footer>
+<ul id="ac" hidden></ul>
+
+<dialog id="dlg">
+  <form id="form">
+    <h3>Nouvelle connexion</h3>
+    <label>Enregistrée <select id="saved"></select></label>
+    <label>Nom <input name="name" required></label>
+    <label>Moteur <select name="kind"><option value="sqlite">SQLite</option><option value="postgresql">PostgreSQL</option><option value="mysql">MySQL / MariaDB</option><option value="redshift">Amazon Redshift</option><option value="redis">Redis</option><option value="mongodb">MongoDB</option></select></label>
+    <label>Environnement <select name="env"><option value="local">Local</option><option value="test">Test</option><option value="prod">Production</option></select></label>
+    <label class="net">Hôte <input name="host" placeholder="localhost"></label>
+    <label class="net">Port <input name="port" type="number" placeholder="par défaut"></label>
+    <label class="net">Utilisateur <input name="user"></label>
+    <label class="net">Mot de passe <input name="password" type="password" autocomplete="off"></label>
+    <label><span id="dblabel">Fichier</span> <input name="database"></label>
+    <details class="net"><summary>Tunnel SSH (clé ou agent)</summary>
+      <label>Serveur SSH <input name="ssh_host" placeholder="aucun"></label>
+      <label>Port SSH <input name="ssh_port" type="number" placeholder="22"></label>
+      <label>Utilisateur <input name="ssh_user"></label>
+      <label>Clé privée <input name="ssh_key" placeholder="~/.ssh/id_ed25519"></label>
+    </details>
+    <label class="net">SSL <select name="sslmode"><option value="">par défaut</option><option value="require">exiger</option></select></label>
+    <label class="check file"><input type="checkbox" name="create"> Créer le fichier s'il n'existe pas</label>
+    <label class="check"><input type="checkbox" name="readonly"> Lecture seule (garde-fou)</label>
+    <label class="check"><input type="checkbox" name="save" checked> Enregistrer (sans le mot de passe)</label>
+    <div id="ferr" class="err"></div>
+    <p class="actions"><button type="button" id="forget">Oublier</button><button type="button" data-close>Fermer</button><button class="primary">Se connecter</button></p>
+  </form>
+</dialog>
+<dialog id="celldlg">
+  <h3 id="ctitle"></h3>
+  <textarea id="value"></textarea>
+  <label class="check" id="nullrow"><input type="checkbox" id="isnull"> NULL</label>
+  <div id="chint" style="color:var(--dim)"></div><div id="cerr" class="err"></div>
+  <p class="actions"><button id="ccopy">Copier</button><button data-close>Fermer</button><button id="csave" class="primary">Enregistrer</button></p>
+</dialog>
+
+<script>
+const $ = s => document.querySelector(s), $$ = s => document.querySelectorAll(s);
+const token = location.hash.slice(1) || sessionStorage.token || '';
+sessionStorage.token = token; history.replaceState(null, '', '/');
+const conns = new Map();
+let tabs = [], active = 0, running = null, savedConns = [], view = 'tables', mode = 'table';
+
+async function api(action, data = {}) {
+  const r = await fetch('/api/' + action, {method:'POST', headers:{'X-Token':token}, body:JSON.stringify(data)});
+  const j = await r.json();
+  if (!r.ok) throw new Error(j.error);
+  return j;
+}
+const esc = s => String(s).replace(/[&<>"]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+function el(tag, props = {}, ...kids) { const e = Object.assign(document.createElement(tag), props); e.append(...kids); return e; }
+const current = () => conns.get($('#conns').value);
+/* Confirmations maison : les fenêtres du navigateur sont bloquées dans VS Code */
+function ui(message, value, cancel = true) {
+  return new Promise(done => {
+    const input = value === undefined ? null : el('input', {value, style:'width:100%'});
+    const yes = el('button', {className:'primary', textContent:'OK'}), no = el('button', {type:'button', textContent:'Annuler', hidden:!cancel});
+    const form = el('form', {method:'dialog'}, el('p', {textContent:message, style:'white-space:pre-wrap'}), ...(input ? [input] : []), el('p', {className:'actions'}, no, yes));
+    const d = el('dialog', {className:'ask'}, form); let ok = false;
+    form.onsubmit = () => ok = true; no.onclick = () => d.close();
+    d.onclose = () => { d.remove(); done(input ? (ok ? input.value : null) : ok); };
+    document.body.append(d); d.showModal(); (input || yes).focus();
+  });
+}
+const uiConfirm = m => ui(m), uiPrompt = (m, v = '') => ui(m, v), uiAlert = m => ui(m, undefined, false);
+const embedded = window !== window.parent;
+const read = (k, d) => { try { return JSON.parse(localStorage[k]) ?? d; } catch { return d; } };
+const write = (k, v) => { try { localStorage[k] = JSON.stringify(v); } catch {} };
+const say = t => $('#status').textContent = t;
+
+/* Thème et panneaux redimensionnables */
+document.documentElement.dataset.theme = read('theme', matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light');
+$('#theme').onclick = () => { const d = document.documentElement.dataset; d.theme = d.theme === 'dark' ? 'light' : 'dark'; write('theme', d.theme); };
+function drag(handle, move) {
+  handle.onpointerdown = e => { e.preventDefault(); handle.setPointerCapture(e.pointerId); handle.onpointermove = move; handle.onpointerup = () => handle.onpointermove = null; };
+}
+drag($('#vsplit'), e => document.body.style.setProperty('--side', Math.min(600, Math.max(200, e.clientX)) + 'px'));
+drag($('#hsplit'), e => document.body.style.setProperty('--edit', Math.min(innerHeight - 220, Math.max(70, e.clientY - $('#editor').getBoundingClientRect().top)) + 'px'));
+
+/* Éditeur, coloration, formatage */
+const KW = new Set('select from where join left right inner outer full cross on group by order having limit offset insert into values update set delete create table view index drop alter add column primary key foreign references not null and or in is like between as distinct union all case when then else end with exists asc desc begin commit rollback explain analyze default unique returning count sum avg min max truncate'.split(' '));
+const LEX = /(--[^\n]*|\/\*[\s\S]*?(?:\*\/|$))|('(?:[^']|'')*'?|"(?:[^"]|"")*"?|`[^`]*`?|\$(\w*)\$[\s\S]*?(?:\$\3\$|$))|(\b\d+(?:\.\d+)?\b)|([A-Za-z_À-ÿ][\wÀ-ÿ$]*)|(\s+)|([\s\S])/g;
+function paint() {
+  $('#hl').innerHTML = $('#sql').value.replace(LEX, (m, com, str, tag, num, word) => com ? `<span class="c">${esc(m)}</span>` : str ? `<span class="s">${esc(m)}</span>`
+    : num ? `<span class="n">${m}</span>` : word && KW.has(m.toLowerCase()) ? `<span class="k">${m}</span>` : esc(m)) + '\n\n';
+  sync();
+}
+function sync() { $('#hl').scrollTop = $('#sql').scrollTop; $('#hl').scrollLeft = $('#sql').scrollLeft; }
+function format(sql) {
+  let out = '', depth = 0, prev = '';
+  const breaks = new Set('select from where group order having limit union left right inner full cross join values set'.split(' '));
+  for (const m of sql.matchAll(LEX)) {
+    const [t, com, str, , , word, space, sym] = m;
+    if (space) { if (out && !/\s$/.test(out)) out += ' '; continue; }
+    const low = t.toLowerCase();
+    if (word) {
+      const joined = low === 'join' && /^(left|right|inner|full|cross|outer)$/.test(prev);
+      if (breaks.has(low) && !depth && out && !joined) out = out.trimEnd() + '\n';
+      else if ((low === 'and' || low === 'or') && !depth) out = out.trimEnd() + '\n  ';
+      out += KW.has(low) ? t.toUpperCase() : t; prev = low; continue;
+    }
+    if (sym === '(') depth++;
+    if (sym === ')') depth = Math.max(0, depth - 1);
+    out += t + (com && t.startsWith('--') ? '\n' : '') + (sym === ';' ? '\n' : '');
+  }
+  return out.replace(/\n +(?=\n)/g, '\n').trim();
+}
+function setSql(v) { tabs[active].sql = $('#sql').value = v; tabs[active].table = null; paint(); persist(); }
+$('#format').onclick = () => setSql(format($('#sql').value));
+
+/* Autocomplétion */
+let items = [], pick = 0;
+function hideAc() { $('#ac').hidden = true; items = []; }
+function suggest() {
+  const box = $('#sql'), before = box.value.slice(0, box.selectionStart);
+  const m = before.match(/(?:([A-Za-z_]\w*)\.)?([A-Za-z_]\w*)?$/);
+  const owner = m[1]?.toLowerCase(), word = (m[2] || '').toLowerCase();
+  if (!owner && word.length < 2) return hideAc();
+  const schema = current()?.schema || [];
+  let pool;
+  if (owner) {
+    const alias = [...box.value.matchAll(/\b(?:from|join|update|into)\s+([\w."`]+)(?:\s+(?:as\s+)?(\w+))?/gi)].find(a => a[2]?.toLowerCase() === owner);
+    const name = (alias ? alias[1].split('.').pop().replace(/["`]/g, '') : owner).toLowerCase();
+    pool = schema.filter(t => t.name.toLowerCase() === name).flatMap(t => t.columns.map(c => [c.name, c.type]));
+    if (!pool.length) pool = schema.filter(t => t.schema.toLowerCase() === owner).map(t => [t.name, t.type]);
+  } else {
+    pool = [...schema.map(t => [t.name, t.type]), ...schema.flatMap(t => t.columns.map(c => [c.name, t.name])), ...[...KW].map(k => [k.toUpperCase(), 'sql'])];
+  }
+  const seen = new Set();
+  items = pool.filter(([n]) => n.toLowerCase().startsWith(word) && n.toLowerCase() !== word && !seen.has(n) && seen.add(n)).slice(0, 8);
+  if (!items.length) return hideAc();
+  pick = 0; drawAc();
+  const lines = before.split('\n'), g = document.createElement('canvas').getContext('2d');
+  g.font = getComputedStyle(box).font || '13px monospace';
+  const r = box.getBoundingClientRect(), ac = $('#ac');
+  ac.style.left = Math.min(innerWidth - 240, r.left + 16 + g.measureText(lines.at(-1)).width - box.scrollLeft) + 'px';
+  ac.style.top = Math.min(innerHeight - ac.offsetHeight - 8, r.top + 12 + lines.length * 20 - box.scrollTop) + 'px';
+}
+function drawAc() {
+  $('#ac').hidden = false;
+  $('#ac').replaceChildren(...items.map(([n, d], i) => el('li', {className:i === pick ? 'on' : '', onmousedown:e => { e.preventDefault(); pick = i; accept(); }}, n, el('small', {textContent:d || ''}))));
+}
+function accept() {
+  const box = $('#sql'), word = box.value.slice(0, box.selectionStart).match(/[A-Za-z_]\w*$/)?.[0] || '';
+  box.setSelectionRange(box.selectionStart - word.length, box.selectionStart);
+  document.execCommand('insertText', false, items[pick][0]); hideAc();
+}
+$('#sql').oninput = e => { tabs[active].sql = $('#sql').value; tabs[active].table = null; paint(); persist(); e.inputType === 'insertText' && e.data?.length === 1 || e.inputType === 'deleteContentBackward' ? suggest() : hideAc(); };
+$('#sql').onscroll = () => { sync(); hideAc(); };
+$('#sql').onblur = $('#sql').onclick = hideAc;
+$('#sql').onkeydown = e => {
+  const mod = e.ctrlKey || e.metaKey;
+  if (mod && e.key === 'Enter') { e.preventDefault(); hideAc(); return run(); }
+  if (items.length) {
+    if (e.key === 'ArrowDown' || e.key === 'ArrowUp') { e.preventDefault(); pick = (pick + (e.key === 'ArrowDown' ? 1 : -1) + items.length) % items.length; return drawAc(); }
+    if (e.key === 'Tab' || e.key === 'Enter') { e.preventDefault(); return accept(); }
+    if (e.key === 'Escape' || e.key.startsWith('Arrow') || e.key === 'Home' || e.key === 'End') hideAc();
+  }
+  if (e.key === 'Tab' && !e.shiftKey) { e.preventDefault(); document.execCommand('insertText', false, '    '); }
+};
+document.addEventListener('keydown', e => {
+  if (!(e.ctrlKey || e.metaKey) || $('dialog[open]')) return;
+  if (e.key.toLowerCase() === 's') { e.preventDefault(); star(); }
+  if (e.shiftKey && e.key.toLowerCase() === 'f') { e.preventDefault(); setSql(format($('#sql').value)); }
+});
+
+/* Onglets */
+function persist() { write('tabs', tabs.map(t => ({sql:t.sql, name:t.name}))); }
+function addTab(sql = '', name) {
+  let n = 1; while (tabs.some(t => t.name === 'Requête ' + n)) n++;
+  tabs.push({name:name || 'Requête ' + n, sql}); select(tabs.length - 1); persist();
+}
+function select(i) {
+  active = i; hideAc(); $('#sql').value = tabs[i].sql; $('#rfilter').value = ''; paint();
+  $('#tabs').replaceChildren(...tabs.map((t, n) => {
+    const b = el('button', {className:n === i ? 'on' : '', title:'Double-clic pour renommer', onclick:() => n !== active && select(n),
+      ondblclick:async () => { const v = await uiPrompt('Nom de l’onglet', t.name); if (v) { t.name = v; persist(); select(n); } }}, t.name);
+    if (tabs.length > 1) b.append(el('span', {textContent:'×', onclick:e => {
+      e.stopPropagation(); tabs.splice(n, 1); select(Math.min(active - (n < active), tabs.length - 1)); persist();
+    }}));
+    return b;
+  }), el('button', {textContent:'+', title:'Nouvel onglet', onclick:() => addTab()}));
+  show();
+}
+
+/* Garde-fou avant les requêtes risquées */
+function risk(sql, env) {
+  const bare = sql.replace(LEX, (m, com, str) => com ? ' ' : str ? "''" : m);
+  for (const s of bare.split(';').map(x => x.trim())) {
+    if (/^(drop|truncate)\b/i.test(s)) return 'Cette requête supprime définitivement des données ou des objets.';
+    if (/^(delete|update)\b/i.test(s) && !/\bwhere\b/i.test(s)) return 'DELETE ou UPDATE sans WHERE : toutes les lignes seront touchées.';
+    if (env === 'prod' && /\b(insert|update|delete|drop|alter|truncate|create|replace|grant|revoke|merge)\b/i.test(s)) return 'Écriture sur une base de PRODUCTION.';
+  }
+}
+
+/* Exécution */
+async function run(override, source) {
+  const id = $('#conns').value, tab = tabs[active], box = $('#sql');
+  if (running) return;
+  if (!id) return openDialog();
+  const selection = box.value.slice(box.selectionStart, box.selectionEnd);
+  const sql = override || selection.trim() || box.value;
+  if (!sql.trim()) return;
+  const danger = risk(sql, current().cfg.env);
+  if (danger && !await uiConfirm(danger + '\n\nExécuter quand même ?')) return;
+  running = id; busy(true); say('Exécution…');
+  try {
+    tab.data = await api('query', {id, sql, limit:source ? 0 : +$('#limit').value, timeout:+$('#timeout').value});
+    tab.data.source = source; tab.error = null; tab.index = Math.max(0, tab.data.results.length - 1);
+    if (!override) remember(sql);
+    if (/\b(create|alter|drop|rename)\b/i.test(sql)) loadSchema(id);
+  } catch (e) { tab.data = null; tab.error = e.message; }
+  running = null; busy(false); show();
+}
+function busy(on) { $('#run').disabled = on; $('#stop').disabled = !on; }
+$('#run').onclick = () => run();
+$('#stop').onclick = () => running && api('cancel', {id:running}).catch(e => uiAlert(e.message));
+$('#explain').onclick = () => {
+  const c = current(), box = $('#sql');
+  const sql = (box.value.slice(box.selectionStart, box.selectionEnd) || box.value).trim();
+  if (c && sql) run((c.cfg.kind === 'sqlite' ? 'EXPLAIN QUERY PLAN ' : 'EXPLAIN ') + sql);
+};
+$$('[data-tx]').forEach(b => b.onclick = () => run(b.dataset.tx));
+
+/* Parcours d'une table, par pages de 100 */
+function quote(kind, name) { const q = kind === 'mysql' ? '`' : '"'; return q + name.replaceAll(q, q + q) + q; }
+function fullName(kind, t) { return (kind === 'sqlite' ? '' : quote(kind, t.schema) + '.') + quote(kind, t.name); }
+function browse(page) {
+  const tab = tabs[active], {id, table} = tab.table, kind = conns.get(id)?.cfg.kind;
+  if (!kind || running) return;
+  $('#conns').value = id; context();
+  const keys = table.columns.filter(c => c.pk).map(c => quote(kind, c.name));
+  const sql = `SELECT * FROM ${fullName(kind, table)}${keys.length ? ' ORDER BY ' + keys.join(', ') : ''} LIMIT 100 OFFSET ${page * 100};`;
+  tab.table.page = page; tab.sql = $('#sql').value = sql; paint(); persist();
+  run(sql, {id, table, page});
+}
+function openTable(table) {
+  const id = $('#conns').value;
+  if (running) return;
+  const i = tabs.findIndex(t => t.table?.id === id && t.table.table.schema === table.schema && t.table.table.name === table.name);
+  if (i >= 0) { select(i); return browse(tabs[i].table.page); }
+  addTab('', table.name); tabs[active].table = {id, table, page:0}; browse(0);
+}
+$('#prev').onclick = () => browse(tabs[active].table.page - 1);
+$('#next').onclick = () => browse(tabs[active].table.page + 1);
+
+/* Résultats */
+const result = () => tabs[active].data?.results[tabs[active].index];
+function visible(res) {
+  const f = $('#rfilter').value.toLowerCase();
+  return f ? res.rows.filter(r => r.some(v => String(v ?? 'NULL').toLowerCase().includes(f))) : res.rows;
+}
+const isNum = v => v !== null && v !== '' && !isNaN(v);
+function show() {
+  const t = tabs[active], out = $('#out'), res = result(), has = !!res?.columns.length;
+  out.replaceChildren();
+  for (const id of ['#csv', '#json', '#copy']) $(id).disabled = !has;
+  const sel = $('#rset'); sel.hidden = !(t.data?.results.length > 1);
+  if (!sel.hidden) { sel.replaceChildren(...t.data.results.map((_, i) => new Option('Résultat ' + (i + 1), i))); sel.value = t.index; }
+  const src = t.data?.source, paged = !!(src && t.table);
+  $('#pager').hidden = !paged;
+  if (paged) { $('#page').textContent = 'Page ' + (src.page + 1); $('#prev').disabled = !src.page; $('#next').disabled = res.rows.length < 100; }
+  $('#axes').hidden = !(mode === 'chart' && has);
+  if (t.error) { out.append(el('div', {className:'msg err', textContent:t.error})); return say('Erreur'); }
+  if (!res) {
+    const w = el('div', {className:'welcome'});
+    w.innerHTML = '<strong>Prêt quand vous l’êtes</strong><span><kbd>Ctrl</kbd>/<kbd>⌘</kbd> + <kbd>Entrée</kbd> exécuter</span><span><kbd>Ctrl</kbd>/<kbd>⌘</kbd> + <kbd>Maj</kbd> + <kbd>F</kbd> formater</span><span><kbd>Ctrl</kbd>/<kbd>⌘</kbd> + <kbd>S</kbd> mettre en favori</span>';
+    out.append(w); return say('');
+  }
+  if (!has) { out.append(el('div', {className:'msg', textContent:'✓ Instruction exécutée' + (res.affected == null ? '.' : ` : ${res.affected} ligne(s) affectée(s).`)})); return say(t.data.ms + ' ms'); }
+  const rows = visible(res);
+  mode === 'chart' ? chart(res, rows) : grid(res, rows);
+  say(`${rows.length}${rows.length !== res.rows.length ? ' / ' + res.rows.length : ''} ligne(s)${res.truncated ? ' (résultat tronqué)' : ''} · ${t.data.ms} ms`);
+}
+function grid(res, rows) {
+  const head = el('tr', {}, el('th', {textContent:'#'}), ...res.columns.map((c, i) => el('th', {textContent:c + (res.sorted?.[0] === i ? (res.sorted[1] > 0 ? ' ↑' : ' ↓') : ''), title:'Trier', onclick:() => sort(res, i)})));
+  const body = el('tbody', {}, ...rows.map((row, n) => el('tr', {}, el('td', {className:'idx', textContent:n + 1}), ...row.map((v, i) =>
+    el('td', {textContent:v === null ? 'NULL' : String(v), title:'Double-clic pour le détail', className:v === null ? 'null' : typeof v === 'number' ? 'num' : '', ondblclick:() => openCell(res, row, i)})))));
+  $('#out').append(el('table', {}, el('thead', {}, head), body));
+}
+function sort(res, i) {
+  const dir = res.sorted?.[0] === i ? -res.sorted[1] : 1; res.sorted = [i, dir];
+  res.rows.sort((a, b) => a[i] === null || b[i] === null ? (a[i] === null) - (b[i] === null)
+    : dir * (isNum(a[i]) && isNum(b[i]) ? a[i] - b[i] : String(a[i]).localeCompare(String(b[i]), 'fr', {numeric:true})));
+  show();
+}
+function chart(res, rows) {
+  const nums = res.columns.map((_, i) => i).filter(i => rows.some(r => r[i] !== null) && rows.every(r => r[i] === null || isNum(r[i])));
+  if (!nums.length) { $('#axes').hidden = true; return $('#out').append(el('div', {className:'msg', textContent:'Il faut au moins une colonne numérique.'})); }
+  if (!res.axes) { const text = res.columns.findIndex((_, i) => !nums.includes(i)); res.axes = [Math.max(0, text), nums.at(-1)]; }
+  $('#ax').replaceChildren(...res.columns.map((c, i) => new Option(c, i)));
+  $('#ay').replaceChildren(...nums.map(i => new Option(res.columns[i], i)));
+  const [x, y] = res.axes; $('#ax').value = x; $('#ay').value = y;
+  const data = rows.slice(0, 50), max = Math.max(...data.map(r => Math.abs(+r[y] || 0))) || 1;
+  const box = el('div', {className:'chart'});
+  for (const r of data) {
+    const bar = el('i', {className:+r[y] < 0 ? 'neg' : ''}); bar.style.width = Math.abs(+r[y] || 0) / max * 100 + '%';
+    box.append(el('span', {textContent:r[x] ?? 'NULL'}), el('div', {}, bar), el('span', {textContent:r[y] === null ? 'NULL' : Number.isInteger(+r[y]) ? r[y] : +(+r[y]).toFixed(4)}));
+  }
+  $('#out').append(box);
+  if (rows.length > 50) $('#out').append(el('div', {className:'msg', textContent:'Graphique limité aux 50 premières lignes.'}));
+}
+$('#ax').onchange = $('#ay').onchange = () => { result().axes = [+$('#ax').value, +$('#ay').value]; show(); };
+$$('[data-mode]').forEach(b => b.onclick = () => { mode = b.dataset.mode; $$('[data-mode]').forEach(x => x.classList.toggle('on', x === b)); show(); });
+$('#rset').onchange = e => { tabs[active].index = +e.target.value; show(); };
+$('#rfilter').oninput = show;
+
+/* Détail et modification d'une cellule */
+let editing = null;
+function openCell(res, row, i) {
+  const src = tabs[active].data.source, column = res.columns[i], c = src && conns.get(src.id);
+  const keys = src ? src.table.columns.filter(x => x.pk) : [];
+  const binary = src && /blob|binary|bytea/i.test(src.table.columns.find(x => x.name === column)?.type || '');
+  const why = !src ? 'Pour modifier, ouvrez la table depuis la liste à gauche.' : !c ? 'Connexion fermée.' : c.cfg.readonly ? 'Connexion en lecture seule.'
+    : src.table.type !== 'table' ? 'Une vue n’est pas modifiable.' : !keys.length ? 'Table sans clé primaire : modification impossible.' : binary ? 'Donnée binaire : non modifiable.' : '';
+  editing = why ? null : {res, row, i, src, column, key:Object.fromEntries(keys.map(k => [k.name, row[res.columns.indexOf(k.name)]]))};
+  $('#ctitle').textContent = column;
+  let text = row[i] === null ? '' : String(row[i]);
+  if (why && /^\s*[[{]/.test(text)) { try { text = JSON.stringify(JSON.parse(text), null, 2); } catch {} }
+  $('#value').value = text; $('#value').readOnly = !!why; $('#isnull').checked = row[i] === null;
+  $('#nullrow').hidden = $('#csave').hidden = !!why; $('#chint').textContent = why; $('#cerr').textContent = '';
+  $('#celldlg').showModal();
+}
+$('#value').oninput = () => $('#isnull').checked = false;
+$('#ccopy').onclick = () => copy($('#value').value);
+$('#csave').onclick = async () => {
+  const {res, row, i, src, column, key} = editing, value = $('#isnull').checked ? null : $('#value').value;
+  if (value === (row[i] === null ? null : String(row[i]))) return $('#celldlg').close();
+  if (conns.get(src.id).cfg.env === 'prod' && !await uiConfirm('Modifier une donnée de PRODUCTION ?')) return;
+  try {
+    await api('update', {id:src.id, schema:src.table.schema, table:src.table.name, column, key, value});
+    row[i] = value; $('#celldlg').close(); show(); say('✓ Cellule enregistrée');
+  } catch (e) { $('#cerr').textContent = e.message; }
+};
+
+/* Copie et export (lignes filtrées) */
+function copy(text) { navigator.clipboard.writeText(text).then(() => say('Copié'), () => say('Copie refusée par le navigateur')); }
+async function download(name, text, type) {
+  const blob = text instanceof Blob ? text : new Blob([text], {type});
+  if (embedded) {  // VS Code : le serveur écrit le fichier dans Téléchargements
+    const content = await new Promise(ok => { const r = new FileReader(); r.onload = () => ok(r.result.split(',')[1] || ''); r.readAsDataURL(blob); });
+    try { say('Enregistré : ' + (await api('save_file', {name, content})).path); } catch (e) { uiAlert(e.message); }
+    return;
+  }
+  const a = el('a', {href:URL.createObjectURL(blob), download:name});
+  a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+}
+function safe(v) { const s = v === null ? '' : String(v); return typeof v === 'string' && /^[=+\-@\t\r]/.test(s) && isNaN(s) ? "'" + s : s; }  // injection de formules
+const csvCell = v => /[",;\r\n]/.test(safe(v)) ? '"' + safe(v).replace(/"/g, '""') + '"' : safe(v);
+$('#copy').onclick = () => { const r = result(); copy([r.columns, ...visible(r)].map(x => x.map(v => safe(v).replace(/[\t\r\n]+/g, ' ')).join('\t')).join('\n')); };
+$('#csv').onclick = () => { const r = result(); download('resultat.csv', '\ufeff' + [r.columns, ...visible(r)].map(x => x.map(csvCell).join(',')).join('\r\n'), 'text/csv'); };
+$('#json').onclick = () => { const r = result(); download('resultat.json', JSON.stringify(visible(r).map(row => Object.fromEntries(r.columns.map((c, i) => [c, row[i]]))), null, 2), 'application/json'); };
+
+/* Panneau latéral : tables, favoris, historique */
+function remember(sql) { write('history', [sql, ...read('history', []).filter(q => q !== sql)].slice(0, 50)); if (view === 'history') side(); }
+async function star() {
+  const sql = $('#sql').value.trim(); if (!sql) return;
+  const name = await uiPrompt('Nom du favori', tabs[active].name); if (!name) return;
+  write('favorites', [{name, sql}, ...read('favorites', []).filter(f => f.name !== name)]); say('★ Favori enregistré'); side();
+}
+$('#star').onclick = star;
+function side() {
+  const box = $('#side'), f = $('#filter').value.toLowerCase(), c = current();
+  box.replaceChildren();
+  const empty = t => box.append(el('div', {className:'empty', textContent:t}));
+  if (view === 'saved') {
+    const list = read('favorites', []).filter(x => (x.name + x.sql).toLowerCase().includes(f));
+    for (const x of list) box.append(el('div', {className:'item'}, el('button', {textContent:'★ ' + x.name, title:x.sql, onclick:() => addTab(x.sql, x.name)}),
+      el('button', {className:'flat', textContent:'×', title:'Supprimer', onclick:async () => { if (await uiConfirm('Supprimer « ' + x.name + ' » ?')) { write('favorites', read('favorites', []).filter(y => y.name !== x.name)); side(); } }})));
+    return list.length || empty('Aucun favori. Utilisez ☆ Favori au-dessus de l’éditeur.');
+  }
+  if (view === 'history') {
+    const list = read('history', []).filter(q => q.toLowerCase().includes(f));
+    for (const q of list) box.append(el('div', {className:'item'}, el('button', {textContent:q.replace(/\s+/g, ' ').slice(0, 80), title:q, onclick:() => addTab(q)})));
+    return list.length ? box.append(el('button', {className:'flat', textContent:'Effacer l’historique', onclick:() => { write('history', []); side(); }})) : empty('Aucune requête pour le moment.');
+  }
+  if (!c) return empty('Connectez-vous pour voir les tables.');
+  if (c.error) return box.append(el('div', {className:'err', textContent:c.error}));
+  const list = (c.schema || []).filter(t => t.name.toLowerCase().includes(f) || t.columns.some(x => x.name.toLowerCase().includes(f)));
+  for (const t of list) {
+    const open = el('button', {className:'open', textContent:'Ouvrir', onclick:e => { e.preventDefault(); openTable(t); }});
+    const label = (c.cfg.kind === 'sqlite' ? '' : t.schema + '.') + t.name;
+    box.append(el('details', {}, el('summary', {}, (t.type === 'view' ? '◫ ' : '▦ ') + label, open),
+      ...t.columns.map(col => el('div', {className:'col', title:'Insérer dans l’éditeur', onclick:() => { $('#sql').focus(); document.execCommand('insertText', false, col.name); }},
+        el('b', {textContent:col.pk ? '⚷ ' : ''}), `${col.name}  ${col.type || ''}`))));
+  }
+  if (!list.length) empty(c.schema ? 'Aucune table trouvée.' : 'Chargement…');
+}
+$$('[data-view]').forEach(b => b.onclick = () => { view = b.dataset.view; $$('[data-view]').forEach(x => x.classList.toggle('on', x === b)); side(); });
+$('#filter').oninput = side;
+
+/* Connexions */
+function context() {
+  const c = current(), env = c?.cfg.env || 'local';
+  document.body.style.setProperty('--env', !c ? 'var(--line)' : env === 'prod' ? '#dc2626' : env === 'test' ? '#d97706' : '#16a34a');
+  $('#badge').textContent = c ? {local:'● LOCAL', test:'● TEST', prod:'● PRODUCTION'}[env] : 'Hors ligne';
+  $('#where').textContent = c ? `${c.cfg.name} · ${c.cfg.kind} · ${c.cfg.kind === 'sqlite' ? c.cfg.database : (c.cfg.host || 'localhost') + ' / ' + c.cfg.database}${c.cfg.readonly ? ' · lecture seule' : ''}` : '';
+  side();
+}
+async function loadSchema(id) {
+  const c = conns.get(id);
+  try { c.schema = await api('schema', {id}); c.error = null; } catch (e) { c.error = e.message; }
+  side();
+}
+$('#refresh').onclick = () => current() && loadSchema($('#conns').value);
+$('#conns').onchange = () => { context(); show(); };
+$('#close').onclick = async () => {
+  const id = $('#conns').value; if (!id) return;
+  try { await api('disconnect', {id}); } catch (e) { await uiAlert(e.message); }
+  conns.delete(id); $('#conns').selectedOptions[0].remove();
+  tabs.forEach(t => { if (t.table?.id === id) t.table = null; }); context(); show();
+};
+const form = $('#form');
+function fields() {
+  const sqlite = form.kind.value === 'sqlite';
+  $$('.net').forEach(e => e.hidden = sqlite); $$('.file').forEach(e => e.hidden = !sqlite);
+  $('#dblabel').textContent = sqlite ? 'Fichier' : 'Base';
+}
+form.kind.onchange = fields;
+async function openDialog() {
+  $('#ferr').textContent = '';
+  try { savedConns = await api('saved'); } catch (e) { $('#ferr').textContent = e.message; }
+  $('#saved').replaceChildren(new Option('—', ''), ...savedConns.map((s, i) => new Option(s.name, i)));
+  fields(); $('#dlg').showModal();
+}
+$('#saved').onchange = e => {
+  const i = e.target.value, s = savedConns[i]; form.reset(); e.target.value = i; if (!s) return fields();
+  for (const [k, v] of Object.entries(s)) { const f = form.elements[k]; if (f) f[f.type === 'checkbox' ? 'checked' : 'value'] = v; }
+  fields();
+};
+$('#new').onclick = openDialog;
+$$('[data-close]').forEach(b => b.onclick = () => b.closest('dialog').close());
+$('#forget').onclick = async () => { const s = savedConns[$('#saved').value]; if (s && await uiConfirm('Oublier « ' + s.name + ' » ?')) { await api('forget', {name:s.name}); form.reset(); $('#dlg').close(); openDialog(); } };
+form.onsubmit = async e => {
+  e.preventDefault(); $('#ferr').textContent = 'Connexion…';
+  const cfg = Object.fromEntries(new FormData(form));
+  for (const k of ['create', 'readonly', 'save']) cfg[k] = form.elements[k].checked;
+  try {
+    const {id} = await api('connect', cfg);
+    conns.set(id, {cfg:{...cfg, password:undefined}});
+    $('#conns').append(new Option(cfg.name, id)); $('#conns').value = id;
+    form.password.value = ''; $('#dlg').close(); context(); show(); loadSchema(id);
+  } catch (err) { $('#ferr').textContent = err.message; }
+};
+
+tabs = read('tabs', []);
+if (!tabs.length) tabs = [{name:'Requête 1', sql:''}];
+context(); select(0); openDialog();
+</script>
+<script src="/lot1.js"></script>
+<script src="/lot2.js"></script>
+<script src="/lot3.js"></script>
+</body>
+</html>
