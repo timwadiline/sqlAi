@@ -6,6 +6,11 @@ import tempfile
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
+# Playwright cherche ses navigateurs dans le dossier personnel : retenir le vrai avant de le remplacer.
+# (Sous Windows, il utilise LOCALAPPDATA, que les tests ne modifient pas.)
+if sys.platform != "win32":
+    cache = "Library/Caches" if sys.platform == "darwin" else ".cache"
+    os.environ.setdefault("PLAYWRIGHT_BROWSERS_PATH", str(Path.home() / cache / "ms-playwright"))
 HOME = Path(tempfile.mkdtemp(prefix="sqlai-tests-"))
 os.environ["HOME"] = os.environ["USERPROFILE"] = str(HOME)  # ne jamais toucher aux vrais réglages
 for name in ("ANTHROPIC_API_KEY", "OPENAI_API_KEY"):
