@@ -270,4 +270,210 @@ def kill(session, data):
     return {}
 
 
-SESSION = {"activity": activity, "kill": kill}
+def diagnose(session, data):
+    """Connexions, problèmes et pistes de réglage. Lecture seule : rien n'est appliqué."""
+    if session.kind not in ("sqlite", "postgresql", "mysql") or getattr(session, "redshift", False):
+        raise ValueError("Diagnostic disponible pour SQLite, PostgreSQL et MySQL/MariaDB.")
+    findings, tables, skipped = [], [], []
+    conn = session.open()
+
+    def rows(sql):
+        cur = conn.cursor()
+        try:
+            cur.execute(sql)
+            return cur.fetchall()
+        finally:
+            cur.close()
+
+    def found(level, title, detail, advice, sql=""):
+        findings.append({"level": level, "title": title, "detail": detail, "advice": advice, "sql": sql})
+
+    def check(name, function):
+        try:
+            function()
+        except Exception as error:  # droits insuffisants, version différente...
+            skipped.append(f"{name} : {str(error).splitlines()[0][:150]}")
+
+    def show(title, columns, values):
+        tables.append({"title": title, "columns": columns, "rows": [[app.cell(v) for v in r] for r in values]})
+
+    def mark(name):
+        quote = "`" if session.kind == "mysql" else '"'
+        return quote + str(name).replace(quote, quote * 2) + quote
+
+    def usage(used, limit):
+        ratio = used / limit if limit else 0
+        if ratio >= 0.8:
+            found("critique" if ratio >= 0.9 else "attention", "Limite de connexions bientôt atteinte",
+                  f"{used} connexions sur {limit}.", "Vérifiez la taille des pools de vos applications avant "
+                  "d'augmenter max_connections : chaque connexion consomme de la mémoire.")
+
+    def sqlite():
+        def integrity():
+            result = rows("PRAGMA quick_check")[0][0]
+            if result != "ok":
+                found("critique", "Fichier endommagé", result, "Restaurez une sauvegarde.")
+            broken = rows("PRAGMA foreign_key_check")
+            if broken:
+                found("attention", "Références cassées", f"{len(broken)} ligne(s) pointent vers une ligne absente.",
+                      "Corrigez les données.", "PRAGMA foreign_key_check;")
+
+        def indexes():
+            for (table,) in rows("SELECT name FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%'"):
+                literal = "'" + table.replace("'", "''") + "'"
+                columns = rows(f"SELECT name, pk FROM pragma_table_info({literal})")
+                keys = [name for name, pk in sorted(columns, key=lambda c: c[1]) if pk]
+                if not keys:
+                    found("info", f"Table sans clé primaire : {table}", "Ses lignes sont difficiles à modifier.",
+                          "Ajoutez une clé primaire.")
+                first = {keys[0]} if keys else set()
+                for index in rows(f"SELECT name FROM pragma_index_list({literal})"):
+                    info = rows("SELECT name FROM pragma_index_info('" + index[0].replace("'", "''") + "') ORDER BY seqno")
+                    first.update(r[0] for r in info[:1])
+                for (column,) in rows(f'SELECT "from" FROM pragma_foreign_key_list({literal}) WHERE seq=0'):
+                    if column not in first:
+                        found("attention", f"Clé étrangère sans index : {table}.{column}",
+                              "Les jointures et suppressions peuvent parcourir toute la table.", "Créez un index.",
+                              f"CREATE INDEX {mark('ix_' + table + '_' + column)} ON {mark(table)} ({mark(column)});")
+
+        def storage():
+            pages, free = rows("PRAGMA page_count")[0][0], rows("PRAGMA freelist_count")[0][0]
+            mode = rows("PRAGMA journal_mode")[0][0]
+            show("Fichier", ["pages", "pages libres", "journal"], [[pages, free, mode]])
+            if pages > 100 and free / pages > 0.2:
+                found("attention", "Espace perdu dans le fichier", f"{free} pages libres sur {pages}.",
+                      "Compactez la base (hors des heures d'utilisation).", "VACUUM;")
+            if mode != "wal":
+                found("info", "Journal en mode " + mode, "Les écritures bloquent les lectures.",
+                      "Le mode WAL aide si plusieurs programmes utilisent la base.", "PRAGMA journal_mode=WAL;")
+
+        for name, function in (("intégrité", integrity), ("index", indexes), ("stockage", storage)):
+            check(name, function)
+
+    def postgresql():
+        def connections():
+            show("Connexions au serveur", ["application", "utilisateur", "base", "état", "nombre"], rows(
+                """SELECT coalesce(nullif(application_name,''),'?'), usename, datname, coalesce(state,'?'), count(*)
+                   FROM pg_stat_activity WHERE backend_type='client backend' GROUP BY 1,2,3,4 ORDER BY 5 DESC"""))
+            used, limit = rows("""SELECT count(*), current_setting('max_connections')::int
+                                  FROM pg_stat_activity WHERE backend_type='client backend'""")[0]
+            show("Occupation", ["utilisées", "maximum"], [[used, limit]])
+            usage(used, limit)
+
+        def sessions():
+            for pid, state, seconds, blockers, query in rows(
+                    """SELECT pid, state, extract(epoch FROM now()-coalesce(
+                              CASE WHEN state='active' THEN query_start ELSE state_change END, now()))::int,
+                              pg_blocking_pids(pid)::text, left(query,200)
+                       FROM pg_stat_activity WHERE pid<>pg_backend_pid() AND backend_type='client backend'"""):
+                if blockers != "{}":
+                    found("critique", f"Session {pid} bloquée", f"Bloquée par {blockers} : {query}",
+                          "Terminez (COMMIT ou ROLLBACK) la transaction qui bloque.")
+                elif state and state.startswith("idle in transaction") and seconds > 60:
+                    found("attention", f"Transaction laissée ouverte (session {pid})", f"Depuis {seconds} s : {query}",
+                          "L'application doit faire COMMIT ou ROLLBACK. idle_in_transaction_session_timeout limite la durée.")
+                elif state == "active" and seconds > 30:
+                    found("attention", f"Requête longue (session {pid})", f"{seconds} s : {query}", "Analysez-la avec Explain.")
+
+        def health():
+            hit, read, temp, deadlocks = rows("""SELECT blks_hit, blks_read, temp_files, deadlocks
+                                                 FROM pg_stat_database WHERE datname=current_database()""")[0]
+            if read > 10000 and hit / (hit + read) < 0.99:
+                found("info", "Cache souvent manqué", f"{100 * hit / (hit + read):.1f} % des blocs viennent du cache.",
+                      "Envisagez d'augmenter shared_buffers (souvent ~25 % de la mémoire d'un serveur dédié).", "SHOW shared_buffers;")
+            if temp > 100:
+                found("info", "Fichiers temporaires fréquents", f"{temp} depuis la remise à zéro des statistiques.",
+                      "Des tris débordent sur disque. Augmentez work_mem avec prudence : il s'applique à chaque opération.", "SHOW work_mem;")
+            if deadlocks:
+                found("attention", "Interblocages détectés", f"{deadlocks} au total.",
+                      "Modifiez les tables toujours dans le même ordre et gardez des transactions courtes.")
+
+        def table_health():
+            for schema, table, seq, idx, live, dead in rows("""SELECT schemaname, relname, seq_scan, coalesce(idx_scan,0),
+                    n_live_tup, n_dead_tup FROM pg_stat_user_tables"""):
+                full = f"{mark(schema)}.{mark(table)}"
+                if live > 10000 and seq > 50 and seq > idx:
+                    found("attention", f"Index peut-être manquant : {table}",
+                          f"{seq} parcours complets contre {idx} par index, {live} lignes.",
+                          "Repérez les colonnes filtrées par vos requêtes, puis vérifiez avec Explain.")
+                if dead > 1000 and dead > 0.2 * max(live, 1):
+                    found("attention", f"Lignes mortes : {table}", f"{dead} mortes pour {live} vivantes.",
+                          "Vérifiez l'autovacuum.", f"VACUUM (ANALYZE) {full};")
+
+        def foreign_keys():
+            for schema, table, column in rows("""SELECT n.nspname, c.relname, a.attname FROM pg_constraint k
+                    JOIN pg_class c ON c.oid=k.conrelid JOIN pg_namespace n ON n.oid=c.relnamespace
+                    JOIN pg_attribute a ON a.attrelid=c.oid AND a.attnum=k.conkey[1]
+                    WHERE k.contype='f' AND NOT EXISTS (SELECT 1 FROM pg_index i
+                          WHERE i.indrelid=k.conrelid AND i.indkey[0]=k.conkey[1])"""):
+                found("attention", f"Clé étrangère sans index : {table}.{column}",
+                      "Les jointures et suppressions peuvent parcourir toute la table.", "Créez un index sans bloquer les écritures.",
+                      f"CREATE INDEX CONCURRENTLY ON {mark(schema)}.{mark(table)} ({mark(column)});")
+
+        def statistics():
+            if not rows("SELECT 1 FROM pg_extension WHERE extname='pg_stat_statements'"):
+                found("info", "Requêtes coûteuses non suivies", "pg_stat_statements n'est pas activée.",
+                      "Ajoutez-la à shared_preload_libraries, redémarrez, puis créez l'extension.",
+                      "CREATE EXTENSION pg_stat_statements;")
+
+        for name, function in (("connexions", connections), ("sessions", sessions), ("santé", health),
+                               ("tables", table_health), ("clés étrangères", foreign_keys), ("statistiques", statistics)):
+            check(name, function)
+
+    def mysql():
+        def server():
+            status = dict(rows("SHOW GLOBAL STATUS"))
+            variables = dict(rows("SHOW GLOBAL VARIABLES"))
+            number = lambda key: float(status.get(key, 0))
+            used, limit = int(number("Threads_connected")), int(variables.get("max_connections", 0))
+            show("Occupation", ["connectées", "actives", "pic", "maximum"],
+                 [[used, status.get("Threads_running"), status.get("Max_used_connections"), limit]])
+            usage(used, limit)
+            requests = number("Innodb_buffer_pool_read_requests")
+            disk = number("Innodb_buffer_pool_reads")
+            if requests > 100000 and disk / requests > 0.01:
+                found("info", "Cache InnoDB souvent manqué", f"{100 * disk / requests:.1f} % des lectures vont sur disque.",
+                      "Envisagez d'augmenter innodb_buffer_pool_size.", "SHOW VARIABLES LIKE 'innodb_buffer_pool_size';")
+            temporary = number("Created_tmp_tables")
+            if temporary > 1000 and number("Created_tmp_disk_tables") / temporary > 0.25:
+                found("info", "Tables temporaires sur disque", "Plus d'un quart débordent sur disque.",
+                      "Revoyez les tris et regroupements avant d'augmenter tmp_table_size.")
+            if str(variables.get("slow_query_log", "")).upper() in ("OFF", "0"):
+                found("info", "Journal des requêtes lentes désactivé", "Les requêtes lentes ne sont pas enregistrées.",
+                      "Activez-le le temps d'un diagnostic (droits administrateur).", "SET GLOBAL slow_query_log = 'ON';")
+
+        def connections():
+            show("Connexions au serveur", ["utilisateur", "base", "commande", "nombre", "durée max (s)"], rows(
+                """SELECT user, coalesce(db,'?'), command, count(*), max(time) FROM information_schema.processlist
+                   GROUP BY user, db, command ORDER BY count(*) DESC"""))
+
+        def transactions():
+            for ident, state, seconds in rows("""SELECT trx_mysql_thread_id, trx_state, timestampdiff(SECOND, trx_started, now())
+                                                 FROM information_schema.innodb_trx"""):
+                if state == "LOCK WAIT":
+                    found("critique", f"Session {ident} en attente d'un verrou", f"Transaction de {seconds} s.",
+                          "Terminez la transaction qui détient le verrou.")
+                elif seconds > 60:
+                    found("attention", f"Transaction longue (session {ident})", f"Ouverte depuis {seconds} s.",
+                          "Faites COMMIT ou ROLLBACK plus tôt.")
+
+        def schema():
+            for db, table in rows("""SELECT t.table_schema, t.table_name FROM information_schema.tables t
+                    WHERE t.table_type='BASE TABLE' AND t.table_schema=database() AND NOT EXISTS
+                      (SELECT 1 FROM information_schema.statistics s WHERE s.table_schema=t.table_schema
+                       AND s.table_name=t.table_name AND s.index_name='PRIMARY')"""):
+                found("attention", f"Table sans clé primaire : {table}", "InnoDB et la réplication en souffrent.",
+                      "Ajoutez une clé primaire.")
+
+        for name, function in (("serveur", server), ("connexions", connections), ("transactions", transactions), ("schéma", schema)):
+            check(name, function)
+
+    try:
+        {"sqlite": sqlite, "postgresql": postgresql, "mysql": mysql}[session.kind]()
+    finally:
+        conn.close()
+    order = {"critique": 0, "attention": 1, "info": 2}
+    return {"findings": sorted(findings, key=lambda f: order[f["level"]]), "tables": tables, "skipped": skipped}
+
+
+SESSION = {"activity": activity, "kill": kill, "diagnose": diagnose}

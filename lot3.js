@@ -23,6 +23,31 @@ async function dashboard() {
 }
 addTool('Performance', guard(dashboard));
 
+/* Diagnostic : connexions, problèmes, suggestions */
+async function diagnostic() {
+  const id = need(); if (!id) return;
+  const body = el('div', {style:'overflow:auto;max-height:65vh;width:80vw;max-width:900px'});
+  let d;
+  const colors = {critique:'#dc2626', attention:'#d97706', info:'var(--accent)'};
+  const load = async () => {
+    const r = await api('diagnose', {id});
+    const cards = r.findings.map(f => el('div', {style:`border:1px solid var(--line);border-left:4px solid ${colors[f.level]};border-radius:8px;padding:8px 12px;margin:8px 0`},
+      el('b', {textContent:f.level.toUpperCase() + ' · ' + f.title}), el('div', {textContent:f.detail}), el('div', {textContent:'→ ' + f.advice, style:'color:var(--dim)'}),
+      ...(f.sql ? [el('code', {textContent:f.sql, style:'display:block;margin:6px 0;white-space:pre-wrap'}),
+        el('button', {textContent:'Mettre dans un onglet', onclick:() => { d.close(); addTab(f.sql, 'Diagnostic'); say('Relisez le SQL avant de l’exécuter'); }})] : [])));
+    const tables = r.tables.map(t => el('div', {}, el('h4', {textContent:t.title}), el('table', {},
+      el('thead', {}, el('tr', {}, ...t.columns.map(c => el('th', {textContent:c})))),
+      el('tbody', {}, ...t.rows.map(row => el('tr', {}, ...row.map(v => el('td', {textContent:v ?? 'NULL'}))))))));
+    body.replaceChildren(el('h4', {textContent:r.findings.length ? `${r.findings.length} point(s) à examiner` : 'Aucun problème détecté par ces vérifications'}), ...cards, ...tables,
+      ...(r.skipped.length ? [el('p', {textContent:'Vérifications impossibles : ' + r.skipped.join(' | '), style:'color:var(--dim)'})] : []));
+  };
+  await load();
+  d = modal('Diagnostic : ' + current().cfg.name, body, el('small', {textContent:'Photo à un instant donné. Les suggestions sont des pistes à vérifier ; rien n’est appliqué automatiquement.', style:'color:var(--dim)'}),
+    el('p', {className:'actions'}, el('button', {textContent:'Actualiser', onclick:guard(load)}), closeButton()));
+  d.style.width = 'auto';
+}
+addTool('Diagnostic', guard(diagnostic));
+
 /* 13. Redis et MongoDB : mêmes écrans, commandes propres à chaque moteur */
 const sqlOpen = openTable, sqlRisk = risk, sqlContext = context, baseFields = fields;
 openTable = function (t) {

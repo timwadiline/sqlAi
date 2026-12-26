@@ -53,6 +53,12 @@ Le navigateur s'ouvre tout seul. Sinon, copiez l'adresse affichée (avec la part
   Une copie est faite avant chaque restauration, mais elle ne supprime pas les objets créés depuis :
   testez d'abord la restauration sur une base d'essai.
 
+## Diagnostic
+Bouton « Diagnostic » : connexions par rapport à la limite, sessions bloquées, transactions oubliées,
+index manquants probables et pistes de réglage (SQLite, PostgreSQL, MySQL/MariaDB). Rien n'est appliqué
+automatiquement. Certaines vérifications demandent des droits de supervision (pg_monitor, PROCESS).
+Le pool d'une application (HikariCP, etc.) se mesure dans l'application.
+
 ## Autres moteurs
 - Redis : une commande par ligne. MongoDB : une commande JSON, ex. {"find": "clients", "filter": {}}.
 - MongoDB a été testé avec un simulateur (mongomock), pas un vrai serveur.
