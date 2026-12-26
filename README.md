@@ -1,6 +1,9 @@
 # SQLai
 
-## Assistant IA (bouton « ✨ IA »)
+## Mode IA (facultatif, désactivé par défaut)
+Cochez « IA » en haut du panneau de gauche : le bouton « ✨ IA » apparaît. Décochez pour tout masquer.
+Tant que le mode est désactivé, rien n'est envoyé à un service d'IA.
+
 Écrire du SQL à partir d'une phrase, expliquer, corriger une erreur, optimiser.
 - Fournisseurs : Anthropic, tout service compatible OpenAI, ou Ollama (modèle local).
 - Envoyé : noms des tables et colonnes, types, liens, votre demande, le SQL de l'éditeur et le message

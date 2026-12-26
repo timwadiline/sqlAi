@@ -33,7 +33,7 @@ def load():
         data = {}
     provider = data.get("provider") if data.get("provider") in DEFAULTS else "anthropic"
     default = DEFAULTS[provider]
-    return {"provider": provider, "base": data.get("base") or default["base"],
+    return {"enabled": data.get("enabled") is True, "provider": provider, "base": data.get("base") or default["base"],
             "model": data.get("model") or default["model"], "key": data.get("key") or ""}
 
 
@@ -50,7 +50,7 @@ def api_key(config):
 
 def settings(data):
     config = load()
-    return {"provider": config["provider"], "base": config["base"], "model": config["model"],
+    return {"enabled": config["enabled"], "provider": config["provider"], "base": config["base"], "model": config["model"],
             "has_key": bool(api_key(config)), "defaults": DEFAULTS}
 
 
@@ -65,14 +65,28 @@ def save_settings(data):
         raise ValueError("L'adresse doit être en https (http accepté seulement sur votre machine).")
     old, key = load(), data.get("key") or ""
     same = (old["provider"], old["base"]) == (provider, base)
-    config = {"provider": provider, "base": base, "model": (data.get("model") or "").strip()}
+    config = {"enabled": old["enabled"], "provider": provider, "base": base, "model": (data.get("model") or "").strip()}
     if key:
         MEMORY[(provider, base)] = key
     if data.get("remember") and (key or (same and old["key"])):
         config["key"] = key or old["key"]
+    write(config)
+    return settings({})
+
+
+def write(config):
     fd = os.open(SETTINGS, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
     with os.fdopen(fd, "w", encoding="utf-8") as handle:
         json.dump(config, handle, indent=2)
+
+
+def toggle(data):
+    try:
+        config = json.loads(SETTINGS.read_text("utf-8"))
+    except (OSError, ValueError):
+        config = {}
+    config["enabled"] = data.get("enabled") is True
+    write(config)
     return settings({})
 
 
@@ -131,6 +145,8 @@ def complete(system, prompt):
 def assist(session, data):
     if session.kind not in ("sqlite", "postgresql", "mysql"):
         raise ValueError("L'assistant IA ne prend en charge que les bases SQL.")
+    if not load()["enabled"]:
+        raise ValueError("Le mode IA est désactivé.")
     task = data.get("task")
     if task not in TASKS:
         raise ValueError("Demande inconnue.")
@@ -155,5 +171,5 @@ def assist(session, data):
     return {"answer": answer, "sql": block.group(1).strip() if block else ""}
 
 
-GLOBAL = {"ai_settings": settings, "ai_save": save_settings}
+GLOBAL = {"ai_settings": settings, "ai_save": save_settings, "ai_toggle": toggle}
 SESSION = {"ai": assist}

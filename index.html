@@ -16,7 +16,7 @@ button{cursor:pointer;white-space:nowrap}button:hover:not(:disabled){background:
 button.primary,button.primary:hover:not(:disabled){background:var(--accent);border-color:var(--accent);color:var(--on);font-weight:600}
 .flat{border-color:transparent;background:transparent}
 aside{background:var(--panel);display:flex;flex-direction:column;gap:10px;padding:12px;min-height:0;min-width:0}
-.brand{display:flex;align-items:center;gap:8px;font-weight:700;font-size:15px}.brand i{width:22px;height:22px;border-radius:7px;background:var(--accent)}.brand button{margin-left:auto}
+.brand{display:flex;align-items:center;gap:8px;font-weight:700;font-size:15px}.brand i{width:22px;height:22px;border-radius:7px;background:var(--accent)}
 .row{display:flex;gap:6px;align-items:center}.row>select{flex:1;min-width:0}
 .pills{display:flex;background:var(--raise);border-radius:8px;padding:3px}.pills button{flex:1;border:0;background:transparent}.pills button.on{background:var(--bg);font-weight:600}
 #side{overflow:auto;flex:1;min-height:0}
@@ -57,7 +57,7 @@ dialog h3{margin:0 0 12px}dialog label{display:grid;grid-template-columns:110px 
 <body>
 <div id="envbar"></div>
 <aside>
-  <div class="brand"><i></i>SQLai <small style="color:var(--dim)">v4</small><button id="theme" class="flat" title="Thème clair ou sombre">◐</button></div>
+  <div class="brand"><i></i>SQLai <small style="color:var(--dim)">v4</small><label id="aimode" title="Activer les fonctions d’IA" style="margin-left:auto;display:flex;gap:4px;align-items:center;font-size:12px;font-weight:400;cursor:pointer"><input type="checkbox" id="aion">IA</label><button id="theme" class="flat" title="Thème clair ou sombre">◐</button></div>
   <div class="row"><select id="conns" aria-label="Connexion active"></select><button id="close" title="Fermer la connexion">⏏</button></div>
   <div class="row"><button id="new" class="primary" style="flex:1">+ Connexion</button><button id="refresh" title="Actualiser le schéma">↻</button></div>
   <div class="pills"><button data-view="tables" class="on">Tables</button><button data-view="saved">Favoris</button><button data-view="history">Historique</button></div>

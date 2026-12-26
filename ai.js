@@ -32,13 +32,29 @@ function assistant(task) {
   d.style.width = '640px';
   if (task) ask(task);
 }
-const aiButton = el('button', {textContent:'✨ IA', title:'Assistant IA', onclick:() => assistant()});
+/* L'IA est facultative : tout reste masqué tant que le mode n'est pas activé */
+let aiOn = false;
+const aiButton = el('button', {textContent:'✨ IA', title:'Assistant IA', hidden:true, onclick:() => assistant()});
 $('#run').after(aiButton);
-(window.extraCommands ||= []).push(['Assistant IA', () => assistant()], ['Réglages IA', guard(aiSettings)]);
+window.extraCommands ||= [];
 const showWithoutAi = show, contextWithoutAi = context;
+function aiApply(on) {
+  aiOn = on; $('#aion').checked = on;
+  window.extraCommands = window.extraCommands.filter(c => !['Assistant IA', 'Réglages IA', 'Activer le mode IA', 'Désactiver le mode IA'].includes(c[0]));
+  window.extraCommands.push(...(on ? [['Assistant IA', () => assistant()], ['Réglages IA', guard(aiSettings)], ['Désactiver le mode IA', () => aiToggle(false)]] : [['Activer le mode IA', () => aiToggle(true)]]));
+  context(); show();
+}
+async function aiToggle(on) {
+  try {
+    const s = await api('ai_toggle', {enabled:on});
+    aiApply(s.enabled);
+    if (s.enabled && (!s.model || (!s.has_key && s.provider !== 'ollama'))) await aiSettings();
+  } catch (e) { $('#aion').checked = aiOn; await uiAlert(e.message); }
+}
+$('#aion').onchange = e => aiToggle(e.target.checked);
 show = function () {
   showWithoutAi();
-  if (tabs[active].error && current() && !isOther()) $('#out').append(el('div', {className:'msg'}, el('button', {textContent:'✨ Corriger avec l’IA', onclick:() => assistant('fix')})));
+  if (aiOn && tabs[active].error && current() && !isOther()) $('#out').append(el('div', {className:'msg'}, el('button', {textContent:'✨ Corriger avec l’IA', onclick:() => assistant('fix')})));
 };
-context = function () { contextWithoutAi(); aiButton.hidden = isOther(); };
-context();
+context = function () { contextWithoutAi(); aiButton.hidden = !aiOn || isOther(); };
+guard(async () => aiApply((await api('ai_settings')).enabled))();
