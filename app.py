@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""SQL Atelier : client SQL local pour SQLite, PostgreSQL et MySQL/MariaDB."""
+"""SQLai : client SQL local pour SQLite, PostgreSQL et MySQL/MariaDB."""
 import argparse
 import datetime
 import json
@@ -17,7 +17,8 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent
-CONFIG = Path.home() / ".sql-atelier.json"
+CONFIG = Path.home() / ".sqlai.json"
+OLD_CONFIG = Path.home() / ".sql-atelier.json"  # ancien nom du projet
 TOKEN = secrets.token_urlsafe(24)
 SESSIONS = {}
 KINDS = ("sqlite", "postgresql", "mysql", "redshift", "redis", "mongodb")
@@ -300,7 +301,7 @@ class Session:
 
 def load_saved():
     try:
-        return json.loads(CONFIG.read_text("utf-8"))
+        return json.loads((CONFIG if CONFIG.exists() else OLD_CONFIG).read_text("utf-8"))
     except (OSError, ValueError):
         return []
 
@@ -395,12 +396,15 @@ class Handler(BaseHTTPRequestHandler):
 def load_features():
     sys.modules.setdefault("app", sys.modules[__name__])
     import advanced
+    import ai
     import engines
     import features
     GLOBAL_ACTIONS.update(features.GLOBAL)
     SESSION_ACTIONS.update(features.SESSION)
     SESSION_ACTIONS.update(advanced.SESSION)
     SESSION_ACTIONS.update(engines.SESSION)
+    GLOBAL_ACTIONS.update(ai.GLOBAL)
+    SESSION_ACTIONS.update(ai.SESSION)
 
 
 def main():
@@ -413,7 +417,7 @@ def main():
     server = ThreadingHTTPServer(("127.0.0.1", args.port), Handler)
     server.embed = args.embed
     url = f"http://127.0.0.1:{server.server_address[1]}/#{TOKEN}"
-    print(f"SQL Atelier : {url}\nCtrl+C pour arrêter.", flush=True)
+    print(f"SQLai : {url}\nCtrl+C pour arrêter.", flush=True)
     if not args.no_browser:
         webbrowser.open(url)
     try:

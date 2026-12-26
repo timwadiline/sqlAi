@@ -10,7 +10,7 @@ function stop() {
 }
 
 function start(context) {
-  const configured = vscode.workspace.getConfiguration('sqlAtelier').get('pythonPath');
+  const configured = vscode.workspace.getConfiguration('sqlai').get('pythonPath');
   const python = configured || (process.platform === 'win32' ? 'python' : 'python3');
   const folder = path.join(context.extensionPath, 'server');
   return new Promise((resolve, reject) => {
@@ -40,7 +40,7 @@ function page(port, token) {
 
 async function open(context) {
   if (panel) return panel.reveal();
-  const created = vscode.window.createWebviewPanel('sqlAtelier', 'SQL Atelier', vscode.ViewColumn.Active,
+  const created = vscode.window.createWebviewPanel('sqlai', 'SQLai', vscode.ViewColumn.Active,
     {enableScripts: true, retainContextWhenHidden: true});
   panel = created;
   created.onDidDispose(() => { panel = null; stop(); });
@@ -51,10 +51,10 @@ async function open(context) {
     created.webview.html = page(port, token);
   } catch (error) {
     created.dispose();
-    vscode.window.showErrorMessage('SQL Atelier : ' + error.message);
+    vscode.window.showErrorMessage('SQLai : ' + error.message);
   }
 }
 
 exports.activate = context => context.subscriptions.push(
-  vscode.commands.registerCommand('sqlAtelier.open', () => open(context)), {dispose: stop});
+  vscode.commands.registerCommand('sqlai.open', () => open(context)), {dispose: stop});
 exports.deactivate = stop;

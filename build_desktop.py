@@ -20,18 +20,20 @@ for module in ("psycopg", "psycopg_binary", "pymysql", "redis", "pymongo", "bson
     except ImportError:
         print("Pilote absent, non inclus :", module)
 
-app = [str(here / "desktop.py"), "--name", "SQL-Atelier", "--noconfirm", *drivers]
-for name in ("index.html", "lot1.js", "lot2.js", "lot3.js"):
+drivers += ["--collect-data", "certifi"]
+
+app = [str(here / "desktop.py"), "--name", "SQLai", "--noconfirm", *drivers]
+for name in ("index.html", "lot1.js", "lot2.js", "lot3.js", "ai.js"):
     app += ["--add-data", f"{here / name}{os.pathsep}."]
 if sys.platform == "win32":
     app += ["--onefile", "--windowed"]
 elif sys.platform == "darwin":
-    app += ["--windowed"]          # produit SQL-Atelier.app
+    app += ["--windowed"]          # produit SQLai.app
 else:
     app += ["--onefile"]           # ouvre le navigateur, Ctrl+C pour quitter
 PyInstaller.__main__.run(app)
-PyInstaller.__main__.run([str(here / "mcp_server.py"), "--name", "sql-atelier-mcp",
+PyInstaller.__main__.run([str(here / "mcp_server.py"), "--name", "sqlai-mcp",
                           "--noconfirm", "--onefile", "--console", *drivers])
 if sys.platform == "darwin":       # le serveur MCP est rangé à côté du programme, dans l'application
-    (here / "dist/sql-atelier-mcp").rename(here / "dist/SQL-Atelier.app/Contents/MacOS/sql-atelier-mcp")
-    os.system("codesign --force --deep --sign - dist/SQL-Atelier.app")
+    (here / "dist/sqlai-mcp").rename(here / "dist/SQLai.app/Contents/MacOS/sqlai-mcp")
+    os.system("codesign --force --deep --sign - dist/SQLai.app")

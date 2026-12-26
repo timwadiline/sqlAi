@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>SQL Atelier</title>
+<title>SQLai</title>
 <style>
 :root{color-scheme:light;--bg:#ffffff;--panel:#f4f5f9;--raise:#eceef4;--line:#e0e2ea;--text:#1b1d28;--dim:#6b7085;--accent:#4f46e5;--on:#ffffff;--soft:#eeedfd;--kw:#4338ca;--str:#b4235a;--num:#0f766e;--com:#8a8fa3;--err:#c02626;--env:var(--accent)}
 :root[data-theme=dark]{color-scheme:dark;--bg:#12131a;--panel:#181a23;--raise:#222533;--line:#2b2e3d;--text:#e5e7f0;--dim:#9297ad;--accent:#8b85ff;--on:#12131a;--soft:#26264a;--kw:#a5a1ff;--str:#ff8fb1;--num:#5eead4;--com:#6d728a;--err:#ff8585}
@@ -57,7 +57,7 @@ dialog h3{margin:0 0 12px}dialog label{display:grid;grid-template-columns:110px 
 <body>
 <div id="envbar"></div>
 <aside>
-  <div class="brand"><i></i>SQL Atelier <small style="color:var(--dim)">v3</small><button id="theme" class="flat" title="Thème clair ou sombre">◐</button></div>
+  <div class="brand"><i></i>SQLai <small style="color:var(--dim)">v4</small><button id="theme" class="flat" title="Thème clair ou sombre">◐</button></div>
   <div class="row"><select id="conns" aria-label="Connexion active"></select><button id="close" title="Fermer la connexion">⏏</button></div>
   <div class="row"><button id="new" class="primary" style="flex:1">+ Connexion</button><button id="refresh" title="Actualiser le schéma">↻</button></div>
   <div class="pills"><button data-view="tables" class="on">Tables</button><button data-view="saved">Favoris</button><button data-view="history">Historique</button></div>
@@ -543,5 +543,6 @@ context(); select(0); openDialog();
 <script src="/lot1.js"></script>
 <script src="/lot2.js"></script>
 <script src="/lot3.js"></script>
+<script src="/ai.js"></script>
 </body>
 </html>

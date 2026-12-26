@@ -65,13 +65,13 @@ async function mcpHelp() {
     const chosen = boxes.filter(b => b.checked);
     // Sous Windows, les barres obliques inverses d'un chemin ne doivent pas être doublées.
     const path = p => navigator.platform.startsWith('Win') ? '"' + p + '"' : q(p);
-    out.value = chosen.length ? `claude mcp add sql-atelier -- ${path(info.python)}${info.script ? ' ' + path(info.script) : ''} ${chosen.map(b => '--allow ' + q(b.value)).join(' ')}` : 'Cochez au moins une connexion.';
+    out.value = chosen.length ? `claude mcp add sqlai -- ${path(info.python)}${info.script ? ' ' + path(info.script) : ''} ${chosen.map(b => '--allow ' + q(b.value)).join(' ')}` : 'Cochez au moins une connexion.';
   };
   boxes.forEach(b => b.onchange = draw); draw();
   modal('Serveur MCP (lecture seule)',
     el('p', {textContent:info.names.length ? 'Connexions que l’assistant pourra lire :' : 'Aucune connexion SQL enregistrée. Connectez-vous avec « Enregistrer » coché, puis revenez ici.'}),
     ...boxes.map(b => el('label', {className:'check'}, b, ' ' + b.value)), out,
-    el('p', {textContent:'Collez la commande dans un terminal. Si la base a un mot de passe, définissez SQL_ATELIER_PASSWORD.'}),
+    el('p', {textContent:'Collez la commande dans un terminal. Si la base a un mot de passe, définissez SQLAI_PASSWORD.'}),
     el('p', {className:'actions'}, el('button', {textContent:'Copier', onclick:() => copy(out.value)}), closeButton()));
 }
 addTool('MCP', guard(mcpHelp));

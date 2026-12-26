@@ -136,7 +136,7 @@ document.addEventListener('keydown', e => {
 /* 5. Import et export des profils */
 const bOut = el('button', {type:'button', textContent:'Exporter les profils'}), bIn = el('button', {type:'button', textContent:'Importer des profils'});
 $('#form .actions').before(el('p', {className:'row'}, bOut, bIn));
-bOut.onclick = guard(async () => saveBlob('profils-sql-atelier.json', new Blob([JSON.stringify(await api('saved'), null, 2)], {type:'application/json'})));
+bOut.onclick = guard(async () => saveBlob('profils-sqlai.json', new Blob([JSON.stringify(await api('saved'), null, 2)], {type:'application/json'})));
 bIn.onclick = () => pickFile('.json', guard(async (name, text) => {
   const r = await api('import_profiles', {profiles:JSON.parse(text)});
   $('#dlg').close(); await openDialog(); $('#ferr').textContent = r.count + ' profil(s) importé(s).';

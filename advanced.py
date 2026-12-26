@@ -14,7 +14,7 @@ from pathlib import Path
 import app
 from features import quote
 
-BACKUPS = Path.home() / "sql-atelier-backups"
+BACKUPS = Path.home() / "sqlai-backups"
 
 
 def rows_of(session, sql):

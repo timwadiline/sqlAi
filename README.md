@@ -1,4 +1,13 @@
-# SQL Atelier
+# SQLai
+
+## Assistant IA (bouton « ✨ IA »)
+Écrire du SQL à partir d'une phrase, expliquer, corriger une erreur, optimiser.
+- Fournisseurs : Anthropic, tout service compatible OpenAI, ou Ollama (modèle local).
+- Envoyé : noms des tables et colonnes, types, liens, votre demande, le SQL de l'éditeur et le message
+  d'erreur. Les lignes des tables ne sont pas envoyées, mais le SQL et les erreurs peuvent contenir des valeurs.
+- Rien n'est exécuté automatiquement : relisez le SQL proposé.
+- Clé API : variable ANTHROPIC_API_KEY ou OPENAI_API_KEY, ou saisie dans les réglages. Si vous cochez
+  « Enregistrer la clé », elle est écrite en clair dans ~/.sqlai-ai.json.
 
 Client local pour SQLite, PostgreSQL, MySQL/MariaDB, Redis, MongoDB et Redshift.
 
@@ -24,7 +33,7 @@ Le navigateur s'ouvre tout seul. Sinon, copiez l'adresse affichée (avec la part
 
 ## À savoir
 - Le serveur n'écoute que sur votre machine (127.0.0.1) et exige un jeton tiré à chaque lancement.
-- Les connexions enregistrées sont dans ~/.sql-atelier.json, sans les mots de passe.
+- Les connexions enregistrées sont dans ~/.sqlai.json, sans les mots de passe.
 - L'historique, les favoris et les onglets restent dans le navigateur : n'y laissez pas de secrets.
 - « Lecture seule » évite les erreurs, mais le SQL peut la désactiver. Pour une vraie protection,
   utilisez un compte de base qui n'a que le droit de lire.
@@ -37,7 +46,7 @@ Le navigateur s'ouvre tout seul. Sinon, copiez l'adresse affichée (avec la part
 - Ctrl/Cmd + K : palette. Alt + T / Alt + W : nouvel onglet / fermer.
 - Relations, Explain (avec référence pour comparer), Concepteur, Performance.
 - Tunnel SSH : par clé ou agent SSH. Connectez-vous une première fois avec `ssh` pour accepter l'hôte.
-- Sauvegardes dans ~/sql-atelier-backups. PostgreSQL et MySQL demandent pg_dump/psql ou mysqldump/mysql.
+- Sauvegardes dans ~/sqlai-backups. PostgreSQL et MySQL demandent pg_dump/psql ou mysqldump/mysql.
   Une copie est faite avant chaque restauration, mais elle ne supprime pas les objets créés depuis :
   testez d'abord la restauration sur une base d'essai.
 
@@ -47,8 +56,8 @@ Le navigateur s'ouvre tout seul. Sinon, copiez l'adresse affichée (avec la part
 - Redshift n'a pas été testé contre un vrai cluster ; ni diagramme, ni Explain, ni sauvegarde.
 
 ## Serveur MCP (assistant IA, lecture seule)
-    claude mcp add sql-atelier -- python /chemin/vers/mcp_server.py --allow "nom de connexion"
-Connexions SQL enregistrées seulement. Mot de passe : variable SQL_ATELIER_PASSWORD.
+    claude mcp add sqlai -- python /chemin/vers/mcp_server.py --allow "nom de connexion"
+Connexions SQL enregistrées seulement. Mot de passe : variable SQLAI_PASSWORD.
 Les résultats sont transmis à l'assistant. Utilisez un compte de base en lecture seule : une fonction
 SQL appelée par un SELECT peut avoir des effets que ce garde-fou ne bloque pas.
 

@@ -18,13 +18,13 @@ def main():
     threading.Thread(target=server.serve_forever, daemon=True).start()
     if "--check" in sys.argv:
         import urllib.request
-        for name in ("", "lot1.js", "lot2.js", "lot3.js"):
+        for name in ("", "lot1.js", "lot2.js", "lot3.js", "ai.js"):
             urllib.request.urlopen(url.split("#")[0] + name).read()
         return print("OK")
     try:
         import webview
         webview.settings["ALLOW_DOWNLOADS"] = True
-        webview.create_window("SQL Atelier", url, width=1280, height=800)
+        webview.create_window("SQLai", url, width=1280, height=800)
         webview.start(private_mode=False)
     except Exception as error:  # pywebview absent ou sans moteur graphique
         print(f"Fenêtre indisponible ({error}). Ouvrez : {url}\nCtrl+C pour quitter.", flush=True)

@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
-"""Serveur MCP (stdio), lecture seule, pour les connexions SQL enregistrées dans SQL Atelier.
+"""Serveur MCP (stdio), lecture seule, pour les connexions SQL enregistrées dans SQLai.
 
     python mcp_server.py --allow "ma base" [--allow "autre"]
-Mot de passe éventuel : variable d'environnement SQL_ATELIER_PASSWORD.
+Mot de passe éventuel : variable d'environnement SQLAI_PASSWORD.
 """
 import argparse
 import json
@@ -59,7 +59,7 @@ def call(name, args, allowed):
     if args.get("connection") not in profiles:
         raise ValueError("Connexion inconnue ou non autorisée.")
     session = app.Session({**profiles[args["connection"]], "readonly": True, "create": False,
-                           "password": os.environ.get("SQL_ATELIER_PASSWORD", "")})
+                           "password": os.environ.get("SQLAI_PASSWORD") or os.environ.get("SQL_ATELIER_PASSWORD", "")})
     try:
         if name == "list_tables":
             return [{"schema": t["schema"], "name": t["name"], "type": t["type"]} for t in session.schema()]
@@ -91,7 +91,7 @@ def main():
         reply = {"jsonrpc": "2.0", "id": message["id"]}
         if method == "initialize":
             reply["result"] = {"protocolVersion": params.get("protocolVersion", "2025-06-18"),
-                               "capabilities": {"tools": {}}, "serverInfo": {"name": "sql-atelier", "version": "3.0"}}
+                               "capabilities": {"tools": {}}, "serverInfo": {"name": "sqlai", "version": "3.0"}}
         elif method == "ping":
             reply["result"] = {}
         elif method == "tools/list":

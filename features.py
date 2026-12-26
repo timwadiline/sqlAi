@@ -201,7 +201,7 @@ def mcp_info(data):
     python, script = sys.executable, str(app.ROOT / "mcp_server.py")
     if getattr(sys, "frozen", False):  # exécutable : un second programme sert de serveur MCP
         suffix = ".exe" if sys.platform == "win32" else ""
-        python, script = str(Path(sys.executable).with_name("sql-atelier-mcp" + suffix)), ""
+        python, script = str(Path(sys.executable).with_name("sqlai-mcp" + suffix)), ""
     return {"python": python, "script": script,
             "names": [p["name"] for p in app.load_saved() if p.get("kind") in ("sqlite", "postgresql", "mysql")]}
 
