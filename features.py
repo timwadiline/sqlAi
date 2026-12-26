@@ -182,7 +182,7 @@ def test(data):
 
 
 PROFILE_KEYS = {"name", "kind", "env", "host", "port", "user", "database", "sslmode",
-                "readonly", "ssh_host", "ssh_port", "ssh_user", "ssh_key"}
+                "readonly", "color", "ssh_host", "ssh_port", "ssh_user", "ssh_key"}
 
 
 def import_profiles(data):

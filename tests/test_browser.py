@@ -3,7 +3,7 @@ import threading
 import unittest
 from http.server import ThreadingHTTPServer
 
-from support import app, database
+from support import HOME, app, database
 
 from test_ai import Fake, SEEN
 
@@ -39,9 +39,16 @@ class Browser(unittest.TestCase):
                 page.goto(f"http://127.0.0.1:{server.server_address[1]}/#{app.TOKEN}")
                 page.fill("[name=name]", "t")
                 page.fill("[name=database]", str(database()))
+                page.select_option("[name=env]", "prod")
+                self.assertEqual(page.input_value("[name=color]"), "#dc2626")
+                page.fill("[name=color]", "#0ea5e9")
+                page.select_option("[name=env]", "test")  # un choix personnel est conservé
+                self.assertEqual(page.input_value("[name=color]"), "#0ea5e9")
                 page.uncheck("[name=save]")
                 page.click("#form .primary")
                 page.wait_for_selector("#side details")
+                self.assertEqual(page.evaluate("document.body.style.getPropertyValue('--env')"), "#0ea5e9")
+                page.screenshot(path=str(HOME / "couleur.png"))
 
                 self.assertTrue(page.is_hidden("text=💬 Discuter"))
                 page.check("#aion")

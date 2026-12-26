@@ -66,6 +66,11 @@ Une clé composée de plusieurs colonnes n'est suivie que sur la colonne cliqué
 Le test dans le navigateur demande `pip install playwright && playwright install chromium`. GitHub lance
 les tests à chaque envoi (onglet Actions > Tests).
 
+## Couleurs
+Chaque connexion a sa couleur (bandeau, panneau de gauche, onglet actif). Elle suit l'environnement
+(vert local, orange test, rouge production) sauf si vous en choisissez une autre. Les confirmations
+avant écriture dépendent de l'environnement, pas de la couleur. Cochez « Enregistrer » pour la conserver.
+
 ## Diagnostic
 Bouton « Diagnostic » : connexions par rapport à la limite, sessions bloquées, transactions oubliées,
 index manquants probables et pistes de réglage (SQLite, PostgreSQL, MySQL/MariaDB). Rien n'est appliqué

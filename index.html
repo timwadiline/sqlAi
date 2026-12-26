@@ -12,6 +12,9 @@
 *{box-sizing:border-box}[hidden]{display:none!important}
 body{margin:0;height:100vh;display:grid;grid-template-columns:var(--side,280px) 4px 1fr;grid-template-rows:3px 1fr 26px;background:var(--bg);color:var(--text);font:13px/1.4 system-ui,-apple-system,"Segoe UI",sans-serif}
 #envbar{grid-column:1/-1;background:var(--env)}
+body.connected aside{background:color-mix(in srgb,var(--env) 9%,var(--panel));border-left:4px solid var(--env)}
+body.connected #conns{border-color:var(--env);border-width:2px}
+body.connected #tabs button.on{box-shadow:inset 0 3px var(--env)}
 button,select,input,textarea{font:inherit;color:inherit;background:var(--bg);border:1px solid var(--line);border-radius:7px;padding:5px 10px}
 button{cursor:pointer;white-space:nowrap}button:hover:not(:disabled){background:var(--raise)}button:disabled{opacity:.4;cursor:default}
 :focus-visible{outline:2px solid var(--accent);outline-offset:1px}
@@ -102,6 +105,7 @@ dialog h3{margin:0 0 12px}dialog label{display:grid;grid-template-columns:110px 
     <label>Nom <input name="name" required></label>
     <label>Moteur <select name="kind"><option value="sqlite">SQLite</option><option value="postgresql">PostgreSQL</option><option value="mysql">MySQL / MariaDB</option><option value="redshift">Amazon Redshift</option><option value="redis">Redis</option><option value="mongodb">MongoDB</option></select></label>
     <label>Environnement <select name="env"><option value="local">Local</option><option value="test">Test</option><option value="prod">Production</option></select></label>
+    <label>Couleur <span class="row"><input type="color" name="color" value="#16a34a" style="width:60px;height:30px;padding:2px"><button type="button" id="colordef" class="flat">Couleur de l’environnement</button></span></label>
     <label class="net">Hôte <input name="host" placeholder="localhost"></label>
     <label class="net">Port <input name="port" type="number" placeholder="par défaut"></label>
     <label class="net">Utilisateur <input name="user"></label>
@@ -486,9 +490,13 @@ $$('[data-view]').forEach(b => b.onclick = () => { view = b.dataset.view; $$('[d
 $('#filter').oninput = side;
 
 /* Connexions */
+const ENV_COLORS = {local:'#16a34a', test:'#d97706', prod:'#dc2626'};
+// La couleur vient d'un profil, peut-être importé : seul le format #rrggbb est accepté.
+const colorOf = cfg => /^#[0-9a-f]{6}$/i.test(cfg.color || '') ? cfg.color : ENV_COLORS[cfg.env] || ENV_COLORS.local;
 function context() {
   const c = current(), env = c?.cfg.env || 'local';
-  document.body.style.setProperty('--env', !c ? 'var(--line)' : env === 'prod' ? '#dc2626' : env === 'test' ? '#d97706' : '#16a34a');
+  document.body.style.setProperty('--env', c ? colorOf(c.cfg) : 'var(--line)');
+  document.body.classList.toggle('connected', !!c);
   $('#badge').textContent = c ? {local:'● LOCAL', test:'● TEST', prod:'● PRODUCTION'}[env] : 'Hors ligne';
   $('#where').textContent = c ? `${c.cfg.name} · ${c.cfg.kind} · ${c.cfg.kind === 'sqlite' ? c.cfg.database : (c.cfg.host || 'localhost') + ' / ' + c.cfg.database}${c.cfg.readonly ? ' · lecture seule' : ''}` : '';
   side();
@@ -513,6 +521,12 @@ function fields() {
   $('#dblabel').textContent = sqlite ? 'Fichier' : 'Base';
 }
 form.kind.onchange = fields;
+// La couleur suit l'environnement tant qu'on n'en a pas choisi une autre.
+let ownColor = false;
+const defaultColor = () => { ownColor = false; form.elements.color.value = ENV_COLORS[form.elements.env.value]; };
+form.elements.color.oninput = () => ownColor = true;
+form.elements.env.onchange = () => { if (!ownColor) defaultColor(); };
+$('#colordef').onclick = defaultColor;
 async function openDialog() {
   $('#ferr').textContent = '';
   try { savedConns = await api('saved'); } catch (e) { $('#ferr').textContent = e.message; }
@@ -520,8 +534,9 @@ async function openDialog() {
   fields(); $('#dlg').showModal();
 }
 $('#saved').onchange = e => {
-  const i = e.target.value, s = savedConns[i]; form.reset(); e.target.value = i; if (!s) return fields();
+  const i = e.target.value, s = savedConns[i]; form.reset(); ownColor = false; e.target.value = i; if (!s) return fields();
   for (const [k, v] of Object.entries(s)) { const f = form.elements[k]; if (f) f[f.type === 'checkbox' ? 'checked' : 'value'] = v; }
+  form.elements.color.value = colorOf(s); ownColor = form.elements.color.value !== ENV_COLORS[s.env || 'local'];
   fields();
 };
 $('#new').onclick = openDialog;
