@@ -25,21 +25,21 @@ jobs:
       - if: runner.os == 'Windows'
         shell: pwsh
         run: |
-          $p = Start-Process dist/SQL-Atelier.exe -ArgumentList --check -Wait -PassThru
+          $p = Start-Process dist/SQLai.exe -ArgumentList --check -Wait -PassThru
           if ($p.ExitCode -ne 0) { exit 1 }
-          Compress-Archive dist/*.exe SQL-Atelier-${{ matrix.name }}.zip
+          Compress-Archive dist/*.exe SQLai-${{ matrix.name }}.zip
       - if: runner.os == 'macOS'
         run: |
-          dist/SQL-Atelier.app/Contents/MacOS/SQL-Atelier --check
-          ditto -c -k --keepParent dist/SQL-Atelier.app SQL-Atelier-${{ matrix.name }}.zip
+          dist/SQLai.app/Contents/MacOS/SQLai --check
+          ditto -c -k --keepParent dist/SQLai.app SQLai-${{ matrix.name }}.zip
       - if: runner.os == 'Linux'
         run: |
-          dist/SQL-Atelier --check
-          tar -czf SQL-Atelier-${{ matrix.name }}.tar.gz -C dist SQL-Atelier sql-atelier-mcp
+          dist/SQLai --check
+          tar -czf SQLai-${{ matrix.name }}.tar.gz -C dist SQLai sqlai-mcp
       - uses: actions/upload-artifact@v4
         with:
-          name: SQL-Atelier-${{ matrix.name }}
-          path: SQL-Atelier-${{ matrix.name }}.*
+          name: SQLai-${{ matrix.name }}
+          path: SQLai-${{ matrix.name }}.*
   vscode:
     runs-on: ubuntu-latest
     steps:
@@ -48,7 +48,7 @@ jobs:
         with: {node-version: "22"}
       - run: |
           mkdir -p vscode/server
-          cp app.py features.py advanced.py engines.py mcp_server.py index.html lot*.js requirements.txt vscode/server/
-          cd vscode && npx --yes @vscode/vsce package --allow-missing-repository --skip-license -o ../sql-atelier.vsix
+          cp app.py features.py advanced.py engines.py ai.py mcp_server.py index.html lot*.js ai.js requirements.txt vscode/server/
+          cd vscode && npx --yes @vscode/vsce package --allow-missing-repository --skip-license -o ../sqlai.vsix
       - uses: actions/upload-artifact@v4
-        with: {name: SQL-Atelier-VSCode, path: sql-atelier.vsix}
+        with: {name: SQLai-VSCode, path: sqlai.vsix}
