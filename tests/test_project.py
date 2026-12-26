@@ -31,6 +31,10 @@ class Project(unittest.TestCase):
         for name in self.scripts:
             self.assertTrue(name in copy or (name.startswith("lot") and "lot*.js" in copy), name)
 
+    def test_icons_exist(self):
+        for name in ("icons/icon.ico", "icons/icon.icns", "vscode/icon.png"):
+            self.assertTrue((ROOT / name).is_file(), name)
+
     @unittest.skipUnless(shutil.which("node"), "node absent")
     def test_javascript_syntax(self):
         inline = re.search(r"<script>(.*?)</script>", read("index.html"), re.S)[1]

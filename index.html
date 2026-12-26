@@ -4,7 +4,9 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>SQLai</title>
+<link rel="icon" href="data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAyNTYgMjU2Ij4KICA8ZGVmcz48bGluZWFyR3JhZGllbnQgaWQ9ImJnIiB4MT0iMCIgeTE9IjAiIHgyPSIxIiB5Mj0iMSI+CiAgICA8c3RvcCBvZmZzZXQ9IjAiIHN0b3AtY29sb3I9IiM0ZjQ2ZTUiLz48c3RvcCBvZmZzZXQ9IjEiIHN0b3AtY29sb3I9IiM3YzNhZWQiLz48L2xpbmVhckdyYWRpZW50PjwvZGVmcz4KICA8cmVjdCB4PSI4IiB5PSI4IiB3aWR0aD0iMjQwIiBoZWlnaHQ9IjI0MCIgcng9IjU2IiBmaWxsPSJ1cmwoI2JnKSIvPgogIDxnIGZpbGw9IiNmZmYiPgogICAgPGVsbGlwc2UgY3g9IjEwOCIgY3k9IjkyIiByeD0iNjIiIHJ5PSIyNCIvPgogICAgPHBhdGggZD0iTTQ2IDEwOGMxMCAxNiAzNiAyNCA2MiAyNHM1Mi04IDYyLTI0djMwYzAgMTQtMjggMjUtNjIgMjVzLTYyLTExLTYyLTI1eiIvPgogICAgPHBhdGggZD0iTTQ2IDE1NGMxMCAxNiAzNiAyNCA2MiAyNHM1Mi04IDYyLTI0djMwYzAgMTQtMjggMjUtNjIgMjVzLTYyLTExLTYyLTI1eiIvPgogIDwvZz4KICA8cGF0aCBkPSJNMTg4IDMwQzE5NCA2MiAyMDQgNzIgMjM2IDc4QzIwNCA4NCAxOTQgOTQgMTg4IDEyNkMxODIgOTQgMTcyIDg0IDE0MCA3OEMxNzIgNzIgMTgyIDYyIDE4OCAzMFoiIGZpbGw9IiNmZGUwNDciIHN0cm9rZT0iIzViMzRlNiIgc3Ryb2tlLXdpZHRoPSI5IiBzdHJva2UtbGluZWpvaW49InJvdW5kIi8+Cjwvc3ZnPgo=">
 <style>
+:root{--logo:url(data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAyNTYgMjU2Ij4KICA8ZGVmcz48bGluZWFyR3JhZGllbnQgaWQ9ImJnIiB4MT0iMCIgeTE9IjAiIHgyPSIxIiB5Mj0iMSI+CiAgICA8c3RvcCBvZmZzZXQ9IjAiIHN0b3AtY29sb3I9IiM0ZjQ2ZTUiLz48c3RvcCBvZmZzZXQ9IjEiIHN0b3AtY29sb3I9IiM3YzNhZWQiLz48L2xpbmVhckdyYWRpZW50PjwvZGVmcz4KICA8cmVjdCB4PSI4IiB5PSI4IiB3aWR0aD0iMjQwIiBoZWlnaHQ9IjI0MCIgcng9IjU2IiBmaWxsPSJ1cmwoI2JnKSIvPgogIDxnIGZpbGw9IiNmZmYiPgogICAgPGVsbGlwc2UgY3g9IjEwOCIgY3k9IjkyIiByeD0iNjIiIHJ5PSIyNCIvPgogICAgPHBhdGggZD0iTTQ2IDEwOGMxMCAxNiAzNiAyNCA2MiAyNHM1Mi04IDYyLTI0djMwYzAgMTQtMjggMjUtNjIgMjVzLTYyLTExLTYyLTI1eiIvPgogICAgPHBhdGggZD0iTTQ2IDE1NGMxMCAxNiAzNiAyNCA2MiAyNHM1Mi04IDYyLTI0djMwYzAgMTQtMjggMjUtNjIgMjVzLTYyLTExLTYyLTI1eiIvPgogIDwvZz4KICA8cGF0aCBkPSJNMTg4IDMwQzE5NCA2MiAyMDQgNzIgMjM2IDc4QzIwNCA4NCAxOTQgOTQgMTg4IDEyNkMxODIgOTQgMTcyIDg0IDE0MCA3OEMxNzIgNzIgMTgyIDYyIDE4OCAzMFoiIGZpbGw9IiNmZGUwNDciIHN0cm9rZT0iIzViMzRlNiIgc3Ryb2tlLXdpZHRoPSI5IiBzdHJva2UtbGluZWpvaW49InJvdW5kIi8+Cjwvc3ZnPgo=)}
 :root{color-scheme:light;--bg:#ffffff;--panel:#f4f5f9;--raise:#eceef4;--line:#e0e2ea;--text:#1b1d28;--dim:#6b7085;--accent:#4f46e5;--on:#ffffff;--soft:#eeedfd;--kw:#4338ca;--str:#b4235a;--num:#0f766e;--com:#8a8fa3;--err:#c02626;--env:var(--accent)}
 :root[data-theme=dark]{color-scheme:dark;--bg:#12131a;--panel:#181a23;--raise:#222533;--line:#2b2e3d;--text:#e5e7f0;--dim:#9297ad;--accent:#8b85ff;--on:#12131a;--soft:#26264a;--kw:#a5a1ff;--str:#ff8fb1;--num:#5eead4;--com:#6d728a;--err:#ff8585}
 *{box-sizing:border-box}[hidden]{display:none!important}
@@ -16,7 +18,7 @@ button{cursor:pointer;white-space:nowrap}button:hover:not(:disabled){background:
 button.primary,button.primary:hover:not(:disabled){background:var(--accent);border-color:var(--accent);color:var(--on);font-weight:600}
 .flat{border-color:transparent;background:transparent}
 aside{background:var(--panel);display:flex;flex-direction:column;gap:10px;padding:12px;min-height:0;min-width:0}
-.brand{display:flex;align-items:center;gap:8px;font-weight:700;font-size:15px}.brand i{width:22px;height:22px;border-radius:7px;background:var(--accent)}
+.brand{display:flex;align-items:center;gap:8px;font-weight:700;font-size:15px}.brand i{width:24px;height:24px;background:var(--logo) center/contain no-repeat}
 .row{display:flex;gap:6px;align-items:center}.row>select{flex:1;min-width:0}
 .pills{display:flex;background:var(--raise);border-radius:8px;padding:3px}.pills button{flex:1;border:0;background:transparent}.pills button.on{background:var(--bg);font-weight:600}
 #side{overflow:auto;flex:1;min-height:0}

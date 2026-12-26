@@ -21,6 +21,8 @@ for module in ("psycopg", "psycopg_binary", "pymysql", "redis", "pymongo", "bson
         print("Pilote absent, non inclus :", module)
 
 drivers += ["--collect-data", "certifi"]
+icon = here / "icons" / ("icon.icns" if sys.platform == "darwin" else "icon.ico")
+drivers += ["--icon", str(icon)]
 
 app = [str(here / "desktop.py"), "--name", "SQLai", "--noconfirm", *drivers]
 for name in ("index.html", "lot1.js", "lot2.js", "lot3.js", "ai.js"):
