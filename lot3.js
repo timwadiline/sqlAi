@@ -100,3 +100,42 @@ async function mcpHelp() {
     el('p', {className:'actions'}, el('button', {textContent:'Copier', onclick:() => copy(out.value)}), closeButton()));
 }
 addTool('MCP', guard(mcpHelp));
+
+/* Navigation par les clés étrangères, dans les tables ouvertes avec « Ouvrir » */
+async function linksOf(c, id) {
+  if (!c.links || c.linksFor !== c.schema) { c.linksFor = c.schema; c.links = api('relations', {id}).catch(() => []); }
+  return c.links;
+}
+function literal(kind, value) {
+  if (typeof value === 'number') return String(value);
+  let text = String(value).replaceAll("'", "''");
+  if (kind === 'mysql') text = text.replaceAll('\\', '\\\\');
+  return "'" + text + "'";
+}
+function follow(id, link, value) {
+  const c = conns.get(id), target = c.schema.find(t => t.schema === link.ref_schema && t.name === link.ref_table);
+  const column = link.ref_column || target?.columns.find(x => x.pk)?.name;
+  if (!target || !column || running) return;
+  $('#conns').value = id; context();
+  addTab('', target.name + ' = ' + String(value).slice(0, 20));
+  tabs[active].table = {id, table:target, page:0, where:`${quote(c.cfg.kind, column)} = ${literal(c.cfg.kind, value)}`};
+  browse(0);
+}
+const gridWithoutLinks = grid;
+grid = function (res, rows) {
+  gridWithoutLinks(res, rows);
+  const src = tabs[active].table && tabs[active].data?.source, c = src && conns.get(src.id), body = $('#out tbody');
+  if (!c || ['redis', 'mongodb'].includes(c.cfg.kind)) return;
+  linksOf(c, src.id).then(links => {
+    if (!body.isConnected) return;
+    const mine = links.filter(l => l.schema === src.table.schema && l.table === src.table.name);
+    res.columns.forEach((name, i) => {
+      const link = mine.find(l => l.column === name); if (!link) return;
+      [...body.rows].forEach((tr, n) => {
+        const value = rows[n][i]; if (value === null) return;
+        tr.cells[i + 1].append(el('button', {className:'fk', textContent:'↗', title:'Voir dans ' + link.ref_table, onclick:e => { e.stopPropagation(); follow(src.id, link, value); }, ondblclick:e => e.stopPropagation()}));
+      });
+    });
+  });
+};
+document.head.append(el('style', {textContent:'.fk{border:0;background:none;padding:0 0 0 8px;color:var(--accent);line-height:1}'}));

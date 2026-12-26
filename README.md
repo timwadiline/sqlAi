@@ -53,6 +53,19 @@ Le navigateur s'ouvre tout seul. Sinon, copiez l'adresse affichée (avec la part
   Une copie est faite avant chaque restauration, mais elle ne supprime pas les objets créés depuis :
   testez d'abord la restauration sur une base d'essai.
 
+## Discussion avec la base (mode IA)
+Bouton « 💬 Discuter » : posez une question, puis affinez-la. La conversation reste en mémoire jusqu'au
+rechargement. Seuls les 12 derniers messages sont envoyés, avec la structure des tables.
+
+## Clés étrangères
+Dans une table ouverte avec « Ouvrir », la flèche ↗ à côté d'une valeur ouvre la ligne référencée.
+Une clé composée de plusieurs colonnes n'est suivie que sur la colonne cliquée.
+
+## Tests
+    python -m unittest discover -s tests
+Le test dans le navigateur demande `pip install playwright && playwright install chromium`. GitHub lance
+les tests à chaque envoi (onglet Actions > Tests).
+
 ## Diagnostic
 Bouton « Diagnostic » : connexions par rapport à la limite, sessions bloquées, transactions oubliées,
 index manquants probables et pistes de réglage (SQLite, PostgreSQL, MySQL/MariaDB). Rien n'est appliqué

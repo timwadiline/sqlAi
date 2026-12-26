@@ -323,14 +323,15 @@ function browse(page) {
   if (!kind || running) return;
   $('#conns').value = id; context();
   const keys = table.columns.filter(c => c.pk).map(c => quote(kind, c.name));
-  const sql = `SELECT * FROM ${fullName(kind, table)}${keys.length ? ' ORDER BY ' + keys.join(', ') : ''} LIMIT 100 OFFSET ${page * 100};`;
+  const where = tab.table.where ? ' WHERE ' + tab.table.where : '';
+  const sql = `SELECT * FROM ${fullName(kind, table)}${where}${keys.length ? ' ORDER BY ' + keys.join(', ') : ''} LIMIT 100 OFFSET ${page * 100};`;
   tab.table.page = page; tab.sql = $('#sql').value = sql; paint(); persist();
   run(sql, {id, table, page});
 }
 function openTable(table) {
   const id = $('#conns').value;
   if (running) return;
-  const i = tabs.findIndex(t => t.table?.id === id && t.table.table.schema === table.schema && t.table.table.name === table.name);
+  const i = tabs.findIndex(t => t.table?.id === id && !t.table.where && t.table.table.schema === table.schema && t.table.table.name === table.name);
   if (i >= 0) { select(i); return browse(tabs[i].table.page); }
   addTab('', table.name); tabs[active].table = {id, table, page:0}; browse(0);
 }

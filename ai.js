@@ -32,6 +32,41 @@ function assistant(task) {
   d.style.width = '640px';
   if (task) ask(task);
 }
+/* Discussion avec la base : panneau latéral, une conversation par connexion, gardée en mémoire */
+const chats = new Map();
+const chatLog = el('div', {id:'chatlog'}), chatInput = el('textarea', {id:'chatinput', rows:3, placeholder:'Ex. : les ventes par mois. Puis : seulement à Lyon.'});
+const chatSend = el('button', {className:'primary', textContent:'Envoyer'}), chatName = el('b');
+const chatBox = el('div', {id:'chat', hidden:true},
+  el('div', {className:'row'}, chatName, el('button', {className:'flat push', textContent:'Effacer', onclick:() => { chats.delete($('#conns').value); drawChat(); }}), el('button', {className:'flat', textContent:'×', title:'Fermer', onclick:() => chatBox.hidden = true})),
+  chatLog, chatInput, el('div', {className:'row'}, el('small', {textContent:'Envoyé : structure et messages, sans les lignes.'}), chatSend));
+document.body.append(chatBox);
+document.head.append(el('style', {textContent:'#chat{position:fixed;right:0;top:3px;bottom:26px;width:min(400px,100vw);z-index:4;display:flex;flex-direction:column;gap:8px;padding:10px;background:var(--panel);border-left:1px solid var(--line);box-shadow:-8px 0 24px #0002}#chatlog{flex:1;overflow:auto}#chatlog>div{white-space:pre-wrap;margin:6px 0;padding:8px 10px;border-radius:10px;background:var(--bg);border:1px solid var(--line)}#chatlog>div.me{background:var(--soft);margin-left:40px}#chat small{color:var(--dim);flex:1}.push{margin-left:auto}'}));
+function drawChat() {
+  const id = $('#conns').value, c = chats.get(id);
+  chatName.textContent = 'Discussion' + (current() ? ' : ' + current().cfg.name : '');
+  chatLog.replaceChildren(...(c?.messages || []).map(m => el('div', {className:m.role === 'user' ? 'me' : ''}, m.content,
+    ...(m.sql ? [el('div', {}, el('button', {textContent:'Ouvrir le SQL dans un onglet', onclick:() => { addTab(m.sql, 'IA'); say('Relisez le SQL avant de l’exécuter'); }}))] : []))),
+    ...(c?.busy ? [el('div', {textContent:'Réflexion en cours…'})] : []), ...(c?.error ? [el('div', {className:'err', textContent:c.error})] : []));
+  chatSend.disabled = !!c?.busy; chatLog.scrollTop = chatLog.scrollHeight;
+}
+async function sendChat() {
+  const id = need(), text = chatInput.value.trim(); if (!id || !text) return;
+  const c = chats.get(id) || {messages:[]}; chats.set(id, c);
+  if (c.busy) return;
+  c.messages.push({role:'user', content:text}); c.busy = true; c.error = ''; chatInput.value = ''; drawChat();
+  try {
+    const r = await api('ai_chat', {id, messages:c.messages.map(({role, content}) => ({role, content}))});
+    c.messages.push({role:'assistant', content:r.answer, sql:r.sql});
+  } catch (e) { c.messages.pop(); c.error = e.message; if (!chatInput.value) chatInput.value = text; }
+  c.busy = false; drawChat();
+}
+chatSend.onclick = sendChat;
+chatInput.onkeydown = e => { if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) { e.preventDefault(); sendChat(); } };
+function openChat() { if (!need()) return; chatBox.hidden = false; drawChat(); chatInput.focus(); }
+const chatButton = el('button', {textContent:'💬 Discuter', hidden:true, onclick:() => chatBox.hidden ? openChat() : chatBox.hidden = true});
+$('#run').after(chatButton);
+$('#conns').addEventListener('change', drawChat);
+
 /* L'IA est facultative : tout reste masqué tant que le mode n'est pas activé */
 let aiOn = false;
 const aiButton = el('button', {textContent:'✨ IA', title:'Assistant IA', hidden:true, onclick:() => assistant()});
@@ -39,9 +74,9 @@ $('#run').after(aiButton);
 window.extraCommands ||= [];
 const showWithoutAi = show, contextWithoutAi = context;
 function aiApply(on) {
-  aiOn = on; $('#aion').checked = on;
-  window.extraCommands = window.extraCommands.filter(c => !['Assistant IA', 'Réglages IA', 'Activer le mode IA', 'Désactiver le mode IA'].includes(c[0]));
-  window.extraCommands.push(...(on ? [['Assistant IA', () => assistant()], ['Réglages IA', guard(aiSettings)], ['Désactiver le mode IA', () => aiToggle(false)]] : [['Activer le mode IA', () => aiToggle(true)]]));
+  aiOn = on; $('#aion').checked = on; chatButton.hidden = !on; if (!on) { chatBox.hidden = true; chats.clear(); }
+  window.extraCommands = window.extraCommands.filter(c => !['Discuter avec la base', 'Assistant IA', 'Réglages IA', 'Activer le mode IA', 'Désactiver le mode IA'].includes(c[0]));
+  window.extraCommands.push(...(on ? [['Discuter avec la base', openChat], ['Assistant IA', () => assistant()], ['Réglages IA', guard(aiSettings)], ['Désactiver le mode IA', () => aiToggle(false)]] : [['Activer le mode IA', () => aiToggle(true)]]));
   context(); show();
 }
 async function aiToggle(on) {
@@ -56,5 +91,5 @@ show = function () {
   showWithoutAi();
   if (aiOn && tabs[active].error && current() && !isOther()) $('#out').append(el('div', {className:'msg'}, el('button', {textContent:'✨ Corriger avec l’IA', onclick:() => assistant('fix')})));
 };
-context = function () { contextWithoutAi(); aiButton.hidden = !aiOn || isOther(); };
+context = function () { contextWithoutAi(); aiButton.hidden = !aiOn || isOther(); chatButton.hidden = !aiOn || isOther(); if (isOther()) chatBox.hidden = true; drawChat(); };
 guard(async () => aiApply((await api('ai_settings')).enabled))();
