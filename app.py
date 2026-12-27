@@ -318,8 +318,16 @@ def api(action, data):
     if action == "saved":
         return load_saved()
     if action == "connect":
+        previous = SESSIONS.get(data.get("reuse"))
+        data = {k: v for k, v in data.items() if k != "reuse"}
+        # Modification : mot de passe laissé vide = l'ancien, mais jamais envoyé vers un autre serveur.
+        same = ("kind", "host", "port", "user", "sslmode", "ssh_host", "ssh_port", "ssh_user")
+        if previous and not data.get("password") and all(
+                str(data.get(k) or "") == str(previous.request.get(k) or "") for k in same):
+            data["password"] = previous.request.get("password", "")
         import engines
         session = engines.make_session(data)
+        session.request = data
         sid = uuid.uuid4().hex
         SESSIONS[sid] = session
         if data.get("save"):

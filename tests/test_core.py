@@ -71,6 +71,14 @@ class Core(unittest.TestCase):
                             "name": "p", "password": "hunter2", "save": True})
         self.assertNotIn("hunter2", app.CONFIG.read_text("utf-8"))
 
+    def test_edit_keeps_password_only_for_same_server(self):
+        base = {"kind": "sqlite", "database": str(session().cfg["database"]), "name": "e", "host": "a"}
+        first = app.api("connect", {**base, "password": "secret"})["id"]
+        same = app.api("connect", {**base, "reuse": first})["id"]
+        other = app.api("connect", {**base, "host": "ailleurs", "reuse": first})["id"]
+        self.assertEqual(app.SESSIONS[same].request.get("password"), "secret")
+        self.assertFalse(app.SESSIONS[other].request.get("password"))
+
     def test_mcp_refuses_writes(self):
         s = session(readonly=True)
         self.assertEqual(mcp_server.read_query(s, "select 1")["rows"], [[1]])

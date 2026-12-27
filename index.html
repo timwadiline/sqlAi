@@ -63,7 +63,7 @@ dialog h3{margin:0 0 12px}dialog label{display:grid;grid-template-columns:110px 
 <div id="envbar"></div>
 <aside>
   <div class="brand"><i></i>SQLai <small style="color:var(--dim)">v4</small><label id="aimode" title="Activer les fonctions d’IA" style="margin-left:auto;display:flex;gap:4px;align-items:center;font-size:12px;font-weight:400;cursor:pointer"><input type="checkbox" id="aion">IA</label><button id="theme" class="flat" title="Thème clair ou sombre">◐</button></div>
-  <div class="row"><select id="conns" aria-label="Connexion active"></select><button id="close" title="Fermer la connexion">⏏</button></div>
+  <div class="row"><select id="conns" aria-label="Connexion active"></select><button id="edit" title="Modifier la connexion">✎</button><button id="close" title="Fermer la connexion">⏏</button></div>
   <div class="row"><button id="new" class="primary" style="flex:1">+ Connexion</button><button id="refresh" title="Actualiser le schéma">↻</button></div>
   <div class="pills"><button data-view="tables" class="on">Tables</button><button data-view="saved">Favoris</button><button data-view="history">Historique</button></div>
   <input id="filter" placeholder="Rechercher…">
@@ -100,7 +100,7 @@ dialog h3{margin:0 0 12px}dialog label{display:grid;grid-template-columns:110px 
 
 <dialog id="dlg">
   <form id="form">
-    <h3>Nouvelle connexion</h3>
+    <h3 id="dlgtitle">Nouvelle connexion</h3>
     <label>Enregistrée <select id="saved"></select></label>
     <label>Nom <input name="name" required></label>
     <label>Moteur <select name="kind"><option value="sqlite">SQLite</option><option value="postgresql">PostgreSQL</option><option value="mysql">MySQL / MariaDB</option><option value="redshift">Amazon Redshift</option><option value="redis">Redis</option><option value="mongodb">MongoDB</option></select></label>
@@ -121,8 +121,9 @@ dialog h3{margin:0 0 12px}dialog label{display:grid;grid-template-columns:110px 
     <label class="check file"><input type="checkbox" name="create"> Créer le fichier s'il n'existe pas</label>
     <label class="check"><input type="checkbox" name="readonly"> Lecture seule (garde-fou)</label>
     <label class="check"><input type="checkbox" name="save" checked> Enregistrer (sans le mot de passe)</label>
+    <div id="edithint" style="color:var(--dim)" hidden>La connexion sera rouverte : une transaction en cours sera annulée.</div>
     <div id="ferr" class="err"></div>
-    <p class="actions"><button type="button" id="forget">Oublier</button><button type="button" data-close>Fermer</button><button class="primary">Se connecter</button></p>
+    <p class="actions"><button type="button" id="forget">Oublier</button><button type="button" data-close>Fermer</button><button class="primary" id="submit">Se connecter</button></p>
   </form>
 </dialog>
 <dialog id="celldlg">
@@ -527,7 +528,20 @@ const defaultColor = () => { ownColor = false; form.elements.color.value = ENV_C
 form.elements.color.oninput = () => ownColor = true;
 form.elements.env.onchange = () => { if (!ownColor) defaultColor(); };
 $('#colordef').onclick = defaultColor;
-async function openDialog() {
+let editingConn = null;  // identifiant de la connexion en cours de modification
+function prefill(cfg) {
+  for (const [k, v] of Object.entries(cfg)) { const f = form.elements[k]; if (f && v !== undefined) f[f.type === 'checkbox' ? 'checked' : 'value'] = v; }
+  form.elements.color.value = colorOf(cfg); ownColor = form.elements.color.value !== ENV_COLORS[cfg.env || 'local'];
+}
+async function openDialog(id) {
+  const old = typeof id === 'string' ? conns.get(id) : null;
+  if (old || editingConn) form.reset();
+  editingConn = old ? id : null; ownColor = old ? ownColor : false;
+  $('#dlgtitle').textContent = old ? 'Modifier la connexion' : 'Nouvelle connexion';
+  $('#submit').textContent = old ? 'Appliquer' : 'Se connecter';
+  $('#saved').closest('label').hidden = $('#forget').hidden = !!old; $('#edithint').hidden = !old;
+  form.password.placeholder = old && old.cfg.kind !== 'sqlite' ? 'vide = inchangé (même serveur et utilisateur)' : '';
+  if (old) prefill(old.cfg);
   $('#ferr').textContent = '';
   try { savedConns = await api('saved'); } catch (e) { $('#ferr').textContent = e.message; }
   $('#saved').replaceChildren(new Option('—', ''), ...savedConns.map((s, i) => new Option(s.name, i)));
@@ -535,11 +549,11 @@ async function openDialog() {
 }
 $('#saved').onchange = e => {
   const i = e.target.value, s = savedConns[i]; form.reset(); ownColor = false; e.target.value = i; if (!s) return fields();
-  for (const [k, v] of Object.entries(s)) { const f = form.elements[k]; if (f) f[f.type === 'checkbox' ? 'checked' : 'value'] = v; }
-  form.elements.color.value = colorOf(s); ownColor = form.elements.color.value !== ENV_COLORS[s.env || 'local'];
+  prefill(s);
   fields();
 };
-$('#new').onclick = openDialog;
+$('#new').onclick = () => openDialog();
+$('#edit').onclick = () => { const id = $('#conns').value; if (!id) return; if (running === id) return uiAlert('Une requête est en cours : annulez-la d’abord.'); openDialog(id); };
 $$('[data-close]').forEach(b => b.onclick = () => b.closest('dialog').close());
 $('#forget').onclick = async () => { const s = savedConns[$('#saved').value]; if (s && await uiConfirm('Oublier « ' + s.name + ' » ?')) { await api('forget', {name:s.name}); form.reset(); $('#dlg').close(); openDialog(); } };
 form.onsubmit = async e => {
@@ -547,9 +561,18 @@ form.onsubmit = async e => {
   const cfg = Object.fromEntries(new FormData(form));
   for (const k of ['create', 'readonly', 'save']) cfg[k] = form.elements[k].checked;
   try {
-    const {id} = await api('connect', cfg);
-    conns.set(id, {cfg:{...cfg, password:undefined}});
-    $('#conns').append(new Option(cfg.name, id)); $('#conns').value = id;
+    const before = editingConn;
+    const {id} = await api('connect', before ? {...cfg, reuse:before} : cfg);
+    const option = new Option(cfg.name, id);
+    if (before) {  // la nouvelle connexion est ouverte : on peut remplacer l'ancienne
+      const oldName = conns.get(before).cfg.name;
+      await api('disconnect', {id:before}).catch(() => {});
+      if (cfg.save && oldName !== cfg.name) await api('forget', {name:oldName});
+      conns.delete(before); $(`#conns option[value="${before}"]`).replaceWith(option);
+      for (const t of tabs) { if (t.table?.id === before) t.table.id = id; if (t.data?.source?.id === before) t.data.source.id = id; }
+      editingConn = null; form.reset();  // la prochaine « nouvelle connexion » repart à vide
+    } else $('#conns').append(option);
+    conns.set(id, {cfg:{...cfg, password:undefined}}); $('#conns').value = id;
     form.password.value = ''; $('#dlg').close(); context(); show(); loadSchema(id);
   } catch (err) { $('#ferr').textContent = err.message; }
 };

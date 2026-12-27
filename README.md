@@ -66,6 +66,11 @@ Une clé composée de plusieurs colonnes n'est suivie que sur la colonne cliqué
 Le test dans le navigateur demande `pip install playwright && playwright install chromium`. GitHub lance
 les tests à chaque envoi (onglet Actions > Tests).
 
+## Modifier une connexion
+Bouton ✎ à côté de la connexion active. Mot de passe laissé vide : l'ancien est repris si le moteur, le
+serveur, le port, l'utilisateur, le SSL et le tunnel SSH sont inchangés. L'ancienne connexion n'est
+fermée que si la nouvelle réussit. Cela ne change pas le mot de passe du compte dans la base.
+
 ## Couleurs
 Chaque connexion a sa couleur (bandeau, panneau de gauche, onglet actif). Elle suit l'environnement
 (vert local, orange test, rouge production) sauf si vous en choisissez une autre. Les confirmations
