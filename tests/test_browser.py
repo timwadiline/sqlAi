@@ -79,6 +79,40 @@ class Browser(unittest.TestCase):
                 self.assertEqual(page.inner_text("#dlgtitle"), "Nouvelle connexion")
                 self.assertEqual(page.input_value("[name=name]"), "")
                 page.click("#dlg [data-close]")
+                # historique : propre à chaque connexion, et il suit un renommage
+                def history():
+                    page.click("[data-view=history]")
+                    return page.locator("#side .item button").all_inner_texts()
+
+                def connect(name):
+                    page.click("#new")
+                    page.fill("[name=name]", name)
+                    page.fill("[name=database]", str(database()))
+                    page.uncheck("[name=save]")
+                    page.click("#submit")
+                    page.wait_for_selector("#dlg", state="hidden")
+
+                def execute(sql):
+                    page.fill("#sql", sql)
+                    page.click("#run")
+                    page.wait_for_selector(f"#side .item button >> text={sql}")
+
+                history()
+                execute("select 111")
+                connect("autre")
+                self.assertEqual(history(), [])
+                execute("select 222")
+                self.assertEqual(history(), ["select 222"])
+                page.check("#allhistory")
+                self.assertEqual(history(), ["[autre] select 222", "[renommée] select 111"])
+                page.uncheck("#allhistory")
+                page.select_option("#conns", label="renommée")
+                self.assertEqual(history(), ["select 111"])
+                page.click("#edit")
+                page.fill("[name=name]", "finale")
+                page.click("#submit")
+                page.wait_for_selector("#where >> text=finale")
+                self.assertEqual(history(), ["select 111"])
                 self.assertEqual(errors, [])
                 browser.close()
         finally:

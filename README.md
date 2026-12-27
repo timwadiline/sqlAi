@@ -71,6 +71,11 @@ Bouton ✎ à côté de la connexion active. Mot de passe laissé vide : l'ancie
 serveur, le port, l'utilisateur, le SSL et le tunnel SSH sont inchangés. L'ancienne connexion n'est
 fermée que si la nouvelle réussit. Cela ne change pas le mot de passe du compte dans la base.
 
+## Historique
+Propre à chaque connexion (identifiée par son nom), 50 requêtes par connexion. Cochez « Toutes les
+connexions » pour tout voir, y compris les requêtes enregistrées avant cette version (« ancien »).
+Les favoris restent communs à toutes les connexions.
+
 ## Couleurs
 Chaque connexion a sa couleur (bandeau, panneau de gauche, onglet actif). Elle suit l'environnement
 (vert local, orange test, rouge production) sauf si vous en choisissez une autre. Les confirmations

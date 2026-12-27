@@ -303,11 +303,12 @@ async function run(override, source) {
   if (!sql.trim()) return;
   const danger = risk(sql, current().cfg.env);
   if (danger && !await uiConfirm(danger + '\n\nExécuter quand même ?')) return;
+  const connName = current().cfg.name;
   running = id; busy(true); say('Exécution…');
   try {
     tab.data = await api('query', {id, sql, limit:source ? 0 : +$('#limit').value, timeout:+$('#timeout').value});
     tab.data.source = source; tab.error = null; tab.index = Math.max(0, tab.data.results.length - 1);
-    if (!override) remember(sql);
+    if (!override) remember(sql, connName);
     if (/\b(create|alter|drop|rename)\b/i.test(sql)) loadSchema(id);
   } catch (e) { tab.data = null; tab.error = e.message; }
   running = null; busy(false); show();
@@ -453,7 +454,15 @@ $('#csv').onclick = () => { const r = result(); download('resultat.csv', '\ufeff
 $('#json').onclick = () => { const r = result(); download('resultat.json', JSON.stringify(visible(r).map(row => Object.fromEntries(r.columns.map((c, i) => [c, row[i]]))), null, 2), 'application/json'); };
 
 /* Panneau latéral : tables, favoris, historique */
-function remember(sql) { write('history', [sql, ...read('history', []).filter(q => q !== sql)].slice(0, 50)); if (view === 'history') side(); }
+// Historique : une entrée {sql, conn} par requête, 50 par connexion. Les anciennes (texte seul) n'ont pas de connexion.
+let allHistory = false;
+const history_ = () => read('history', []).map(h => typeof h === 'string' ? {sql:h, conn:null} : h);
+function remember(sql, conn) {
+  const others = history_().filter(h => h.conn !== conn);
+  const mine = history_().filter(h => h.conn === conn && h.sql !== sql);
+  write('history', [{sql, conn}, ...mine].slice(0, 50).concat(others).slice(0, 500));
+  if (view === 'history') side();
+}
 async function star() {
   const sql = $('#sql').value.trim(); if (!sql) return;
   const name = await uiPrompt('Nom du favori', tabs[active].name); if (!name) return;
@@ -471,9 +480,16 @@ function side() {
     return list.length || empty('Aucun favori. Utilisez ☆ Favori au-dessus de l’éditeur.');
   }
   if (view === 'history') {
-    const list = read('history', []).filter(q => q.toLowerCase().includes(f));
-    for (const q of list) box.append(el('div', {className:'item'}, el('button', {textContent:q.replace(/\s+/g, ' ').slice(0, 80), title:q, onclick:() => addTab(q)})));
-    return list.length ? box.append(el('button', {className:'flat', textContent:'Effacer l’historique', onclick:() => { write('history', []); side(); }})) : empty('Aucune requête pour le moment.');
+    const name = c?.cfg.name, shown = h => allHistory || (!!c && h.conn === name);
+    const all = el('input', {type:'checkbox', id:'allhistory', checked:allHistory, onchange:e => { allHistory = e.target.checked; side(); }});
+    box.append(el('label', {className:'item'}, all, ' Toutes les connexions'));
+    const list = history_().filter(h => shown(h) && h.sql.toLowerCase().includes(f));
+    for (const h of list) box.append(el('div', {className:'item'}, el('button', {textContent:(allHistory ? `[${h.conn || 'ancien'}] ` : '') + h.sql.replace(/\s+/g, ' ').slice(0, 80), title:h.sql, onclick:() => addTab(h.sql)})));
+    if (!list.length) return empty(c || allHistory ? 'Aucune requête pour le moment.' : 'Connectez-vous pour voir son historique.');
+    return box.append(el('button', {className:'flat', textContent:allHistory ? 'Effacer tout l’historique' : 'Effacer l’historique de ' + name, onclick:async () => {
+      if (!await uiConfirm(allHistory ? 'Effacer l’historique de toutes les connexions ?' : `Effacer l’historique de « ${name} » ?`)) return;
+      write('history', allHistory ? [] : history_().filter(h => h.conn !== name)); side();
+    }}));
   }
   if (!c) return empty('Connectez-vous pour voir les tables.');
   if (c.error) return box.append(el('div', {className:'err', textContent:c.error}));
@@ -569,6 +585,7 @@ form.onsubmit = async e => {
       await api('disconnect', {id:before}).catch(() => {});
       if (cfg.save && oldName !== cfg.name) await api('forget', {name:oldName});
       conns.delete(before); $(`#conns option[value="${before}"]`).replaceWith(option);
+      if (oldName !== cfg.name) write('history', history_().map(h => h.conn === oldName ? {...h, conn:cfg.name} : h));  // l'historique suit le nom
       for (const t of tabs) { if (t.table?.id === before) t.table.id = id; if (t.data?.source?.id === before) t.data.source.id = id; }
       editingConn = null; form.reset();  // la prochaine « nouvelle connexion » repart à vide
     } else $('#conns').append(option);
