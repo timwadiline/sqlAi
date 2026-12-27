@@ -1,21 +1,35 @@
 const vscode = require('vscode');
-const {spawn} = require('child_process');
+const {spawn, execFile} = require('child_process');
 const path = require('path');
 
-let server = null, panel = null;
+let server = null, panel = null, log = null;
 
 function stop() {
   if (server) server.kill();
   server = null;
 }
 
-function start(context) {
+// Sous Windows, « python » est souvent absent ou renvoie vers le Microsoft Store : essayer aussi le lanceur « py ».
+async function findPython() {
   const configured = vscode.workspace.getConfiguration('sqlai').get('pythonPath');
-  const python = configured || (process.platform === 'win32' ? 'python' : 'python3');
+  const candidates = configured ? [[configured]]
+    : process.platform === 'win32' ? [['py', '-3'], ['python'], ['python3']] : [['python3'], ['python']];
+  for (const [command, ...args] of candidates) {
+    const failure = await new Promise(done => execFile(command,
+      [...args, '-c', 'import sys; sys.exit(sys.version_info < (3, 9))'], {timeout: 15000}, done));
+    log.appendLine(`${[command, ...args].join(' ')} : ${failure ? failure.message.trim() : 'utilisé'}`);
+    if (!failure) return [command, args];
+  }
+  throw new Error(configured ? `« ${configured} » ne lance pas Python 3.9 ou plus. Corrigez le réglage sqlai.pythonPath.`
+    : 'Python 3.9 ou plus est introuvable. Installez-le depuis python.org (cochez « Add python.exe to PATH »), puis redémarrez VS Code.');
+}
+
+async function start(context) {
+  const [python, prefix] = await findPython();
   const folder = path.join(context.extensionPath, 'server');
   return new Promise((resolve, reject) => {
     let output = '', errors = '';
-    const child = spawn(python, ['-u', path.join(folder, 'app.py'), '--no-browser', '--embed', '--port', '0'],
+    const child = spawn(python, [...prefix, '-u', path.join(folder, 'app.py'), '--no-browser', '--embed', '--port', '0'],
       {cwd: folder, env: {...process.env, PYTHONIOENCODING: 'utf-8'}});
     server = child;
     const timer = setTimeout(() => { child.kill(); reject(new Error('Le serveur ne répond pas.')); }, 20000);
@@ -24,7 +38,7 @@ function start(context) {
       const url = output.match(/http:\/\/127\.0\.0\.1:(\d+)\/#([\w-]+)/);
       if (url) { clearTimeout(timer); resolve({port: Number(url[1]), token: url[2]}); }
     });
-    child.stderr.on('data', data => errors = (errors + data).slice(-2000));
+    child.stderr.on('data', data => { errors = (errors + data).slice(-2000); log.append(String(data)); });
     child.on('error', error => { clearTimeout(timer); reject(new Error(`Python introuvable (${python}) : ${error.message}`)); });
     child.on('exit', code => { clearTimeout(timer); reject(new Error(errors || `Le serveur s'est arrêté (code ${code}).`)); });
   });
@@ -51,10 +65,18 @@ async function open(context) {
     created.webview.html = page(port, token);
   } catch (error) {
     created.dispose();
-    vscode.window.showErrorMessage('SQLai : ' + error.message);
+    log.appendLine(error.message);
+    vscode.window.showErrorMessage('SQLai : ' + error.message, 'Voir le journal').then(choice => choice && log.show());
   }
 }
 
-exports.activate = context => context.subscriptions.push(
-  vscode.commands.registerCommand('sqlai.open', () => open(context)), {dispose: stop});
+exports.activate = context => {
+  log = vscode.window.createOutputChannel('SQLai');
+  const button = vscode.window.createStatusBarItem(vscode.StatusBarAlignment.Left);
+  button.text = '$(database) SQLai';
+  button.tooltip = 'Ouvrir SQLai';
+  button.command = 'sqlai.open';
+  button.show();
+  context.subscriptions.push(log, button, vscode.commands.registerCommand('sqlai.open', () => open(context)), {dispose: stop});
+};
 exports.deactivate = stop;

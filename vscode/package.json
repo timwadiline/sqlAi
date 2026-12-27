@@ -2,20 +2,20 @@
   "name": "sqlai",
   "displayName": "SQLai",
   "description": "Client SQL local dans un onglet VS Code",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "icon": "icon.png",
   "publisher": "local",
   "license": "UNLICENSED",
   "engines": {"vscode": "^1.80.0"},
   "categories": ["Other"],
   "main": "./extension.js",
-  "activationEvents": [],
+  "activationEvents": ["onStartupFinished"],
   "extensionKind": ["ui"],
   "capabilities": {"untrustedWorkspaces": {"supported": false}},
   "contributes": {
     "commands": [{"command": "sqlai.open", "title": "SQLai : Ouvrir"}],
     "configuration": {"title": "SQLai", "properties": {
-      "sqlai.pythonPath": {"type": "string", "scope": "machine", "default": "", "description": "Chemin de Python 3.9+ (vide : python sous Windows, python3 ailleurs)"}
+      "sqlai.pythonPath": {"type": "string", "scope": "machine", "default": "", "description": "Chemin de Python 3.9+ (vide : recherche automatique)"}
     }}
   }
 }
