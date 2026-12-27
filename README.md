@@ -71,6 +71,12 @@ Bouton ✎ à côté de la connexion active. Mot de passe laissé vide : l'ancie
 serveur, le port, l'utilisateur, le SSL et le tunnel SSH sont inchangés. L'ancienne connexion n'est
 fermée que si la nouvelle réussit. Cela ne change pas le mot de passe du compte dans la base.
 
+## Diagramme des relations
+Fenêtre redimensionnable (coin inférieur droit ou « Plein écran »). Molette : zoom. Glisser : déplacer.
+La recherche isole une table et ses voisines directes. « Clés seulement » est coché au-delà de 15 tables.
+Export PNG, SVG, draw.io et Mermaid : ce qui est exporté est ce qui est affiché (filtre et colonnes).
+Une clé étrangère composée apparaît comme un lien par colonne.
+
 ## Historique
 Propre à chaque connexion (identifiée par son nom), 50 requêtes par connexion. Cochez « Toutes les
 connexions » pour tout voir, y compris les requêtes enregistrées avant cette version (« ancien »).
