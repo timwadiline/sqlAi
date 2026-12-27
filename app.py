@@ -21,7 +21,8 @@ CONFIG = Path.home() / ".sqlai.json"
 OLD_CONFIG = Path.home() / ".sql-atelier.json"  # ancien nom du projet
 TOKEN = secrets.token_urlsafe(24)
 SESSIONS = {}
-KINDS = ("sqlite", "postgresql", "mysql", "redshift", "redis", "mongodb")
+KINDS = ("sqlite", "postgresql", "mysql", "redshift", "redis", "mongodb",
+         "opensearch", "elasticsearch")
 GLOBAL_ACTIONS, SESSION_ACTIONS = {}, {}
 
 
@@ -321,7 +322,7 @@ def api(action, data):
         previous = SESSIONS.get(data.get("reuse"))
         data = {k: v for k, v in data.items() if k != "reuse"}
         # Modification : mot de passe laissé vide = l'ancien, mais jamais envoyé vers un autre serveur.
-        same = ("kind", "host", "port", "user", "sslmode", "ssh_host", "ssh_port", "ssh_user")
+        same = ("kind", "host", "port", "user", "sslmode", "ssl_ca", "ssh_host", "ssh_port", "ssh_user")
         if previous and not data.get("password") and all(
                 str(data.get(k) or "") == str(previous.request.get(k) or "") for k in same):
             data["password"] = previous.request.get("password", "")

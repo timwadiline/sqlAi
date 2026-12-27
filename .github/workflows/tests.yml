@@ -17,3 +17,33 @@ jobs:
           pip install playwright
           playwright install --with-deps chromium
       - run: python -m unittest discover -s tests -v
+
+  recherche:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - kind: opensearch
+            image: opensearchproject/opensearch:2.19.1
+            # serveurs de test jetables : sécurité désactivée
+            options: -e discovery.type=single-node -e DISABLE_SECURITY_PLUGIN=true -e DISABLE_INSTALL_DEMO_CONFIG=true
+          - kind: elasticsearch
+            image: docker.elastic.co/elasticsearch/elasticsearch:8.17.0
+            options: -e discovery.type=single-node -e xpack.security.enabled=false -e ES_JAVA_OPTS=-Xmx1g
+    runs-on: ubuntu-latest
+    services:
+      search:
+        image: ${{ matrix.image }}
+        ports: ["9200:9200"]
+        options: ${{ matrix.options }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: {python-version: "3.12"}
+      - run: pip install -r requirements.txt
+      - name: Attendre le serveur
+        run: curl --retry 60 --retry-delay 5 --retry-all-errors -fsS "http://localhost:9200/_cluster/health?wait_for_status=yellow&timeout=60s"
+      - run: python -m unittest discover -s tests -p test_search_real.py -v
+        env:
+          SQLAI_SEARCH_URL: http://localhost:9200
+          SQLAI_SEARCH_KIND: ${{ matrix.kind }}

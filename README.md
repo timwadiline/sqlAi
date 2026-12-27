@@ -98,6 +98,23 @@ Le pool d'une application (HikariCP, etc.) se mesure dans l'application.
 - MongoDB a été testé avec un simulateur (mongomock), pas un vrai serveur.
 - Redshift n'a pas été testé contre un vrai cluster ; ni diagramme, ni Explain, ni sauvegarde.
 
+## OpenSearch et Elasticsearch
+Aucun pilote à installer. Port par défaut : 9200. Deux façons d'écrire :
+
+    GET /clients/_search
+    {"query": {"match": {"ville": "Lyon"}}}
+
+    SELECT ville, count(*) FROM clients GROUP BY ville
+
+- Plusieurs requêtes à la suite sont possibles ; sélectionnez-en une pour n'exécuter qu'elle.
+- Le SQL utilise `_sql` (Elasticsearch) ou le greffon SQL (`_plugins/_sql`, OpenSearch) : il doit être disponible.
+- SSL « exiger » passe en https. Le certificat est toujours vérifié : s'il est auto-signé (installation
+  OpenSearch par défaut), indiquez le fichier de son autorité dans « Certificat CA ».
+- Sans SSL, l'identifiant circule en clair : à réserver à votre machine ou à un réseau de confiance.
+- Clé d'API Elasticsearch : laissez « Utilisateur » vide et collez la clé dans « Mot de passe ».
+- « Lecture seule » n'autorise que les lectures connues. Pour une vraie garantie, utilisez un compte en lecture seule.
+- Pas de tunnel SSH, de mode IA, de diagramme, de Diagnostic ni de serveur MCP pour ces moteurs.
+
 ## Serveur MCP (assistant IA, lecture seule)
     claude mcp add sqlai -- python /chemin/vers/mcp_server.py --allow "nom de connexion"
 Connexions SQL enregistrées seulement. Mot de passe : variable SQLAI_PASSWORD.

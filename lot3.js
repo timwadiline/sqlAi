@@ -1,5 +1,6 @@
 /* Lot 3 : performance et moteurs non SQL */
-const isOther = () => ['redis', 'mongodb'].includes(current()?.cfg.kind);
+const SEARCH = ['opensearch', 'elasticsearch'], NOT_SQL = ['redis', 'mongodb', ...SEARCH];
+const isOther = () => NOT_SQL.includes(current()?.cfg.kind);
 
 /* 11. Tableau de bord */
 async function dashboard() {
@@ -53,6 +54,7 @@ const sqlOpen = openTable, sqlRisk = risk, sqlContext = context, baseFields = fi
 openTable = function (t) {
   if (!isOther()) return sqlOpen(t);
   const q = JSON.stringify(t.name);
+  if (SEARCH.includes(current().cfg.kind)) { addTab(`GET /${t.name}/_search\n{"size": 100}`, t.name); return run(); }
   const command = current().cfg.kind === 'mongodb' ? `{"find": ${q}, "limit": 100}`
     : ({string:`GET ${q}`, hash:`HGETALL ${q}`, list:`LRANGE ${q} 0 99`, set:`SMEMBERS ${q}`, zset:`ZRANGE ${q} 0 99 WITHSCORES`, stream:`XRANGE ${q} - + COUNT 100`}[t.type] || `TYPE ${q}`);
   addTab(command, t.name); run();
@@ -65,18 +67,24 @@ risk = function (source, env) {
   } else if (kind === 'mongodb') {
     if (/^\s*\{\s*"(drop|dropDatabase|delete|findAndModify)"/.test(source)) return 'Cette commande supprime des données.';
     if (env === 'prod' && !/^\s*\{\s*"(find|count|distinct|listCollections)"/.test(source)) return 'Commande potentiellement en écriture sur la PRODUCTION.';
+  } else if (SEARCH.includes(kind)) {
+    if (/^\s*(delete\s+(?!from\b)\S|post\s+\S*_delete_by_query)/im.test(source) || /^\s*\{\s*"delete"\s*:/m.test(source)) return 'Cette requête supprime des données ou des index.';
+    const writes = [...source.matchAll(/^\s*(put|post)\s+(\S+)/gim)].some(m => m[1].toLowerCase() === 'put' || !/(_search|_count|_msearch|_mget|_sql|_ppl|_analyze)(\/|\?|$)/.test(m[2]) || /\/_(doc|create|update)\//.test(m[2]));
+    if (env === 'prod' && writes) return 'Écriture sur un cluster de PRODUCTION.';
   } else return sqlRisk(source, env);
 };
 context = function () {
   sqlContext();
   const other = isOther();
   for (const e of [$('#format'), $('#explain'), ...$$('[data-tx]')]) e.hidden = other;
-  $('#sql').placeholder = current()?.cfg.kind === 'redis' ? 'Une commande Redis par ligne, ex. : GET ma_cle' : current()?.cfg.kind === 'mongodb' ? '{"find": "collection", "filter": {}, "limit": 100}' : 'Écrivez votre SQL ici…';
+  $('#sql').placeholder = SEARCH.includes(current()?.cfg.kind) ? 'GET /mon-index/_search puis le JSON, ou SELECT * FROM "mon-index" LIMIT 10' : current()?.cfg.kind === 'redis' ? 'Une commande Redis par ligne, ex. : GET ma_cle' : current()?.cfg.kind === 'mongodb' ? '{"find": "collection", "filter": {}, "limit": 100}' : 'Écrivez votre SQL ici…';
 };
 fields = function () {
   baseFields();
   const kind = form.kind.value;
-  $('#dblabel').textContent = kind === 'sqlite' ? 'Fichier' : kind === 'redis' ? 'N° de base' : 'Base';
+  $('#dblabel').textContent = kind === 'sqlite' ? 'Fichier' : kind === 'redis' ? 'N° de base' : SEARCH.includes(kind) ? 'Filtre d’index' : 'Base';
+  $$('.search').forEach(e => e.hidden = !SEARCH.includes(kind));
+  form.database.placeholder = SEARCH.includes(kind) ? 'facultatif, ex. : logs-*' : '';
 };
 form.kind.onchange = fields;
 context();
@@ -125,7 +133,7 @@ const gridWithoutLinks = grid;
 grid = function (res, rows) {
   gridWithoutLinks(res, rows);
   const src = tabs[active].table && tabs[active].data?.source, c = src && conns.get(src.id), body = $('#out tbody');
-  if (!c || ['redis', 'mongodb'].includes(c.cfg.kind)) return;
+  if (!c || NOT_SQL.includes(c.cfg.kind)) return;
   linksOf(c, src.id).then(links => {
     if (!body.isConnected) return;
     const mine = links.filter(l => l.schema === src.table.schema && l.table === src.table.name);

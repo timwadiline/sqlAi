@@ -181,7 +181,7 @@ def test(data):
     return {}
 
 
-PROFILE_KEYS = {"name", "kind", "env", "host", "port", "user", "database", "sslmode",
+PROFILE_KEYS = {"name", "kind", "env", "host", "port", "user", "database", "sslmode", "ssl_ca",
                 "readonly", "color", "ssh_host", "ssh_port", "ssh_user", "ssh_key"}
 
 

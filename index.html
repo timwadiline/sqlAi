@@ -103,7 +103,7 @@ dialog h3{margin:0 0 12px}dialog label{display:grid;grid-template-columns:110px 
     <h3 id="dlgtitle">Nouvelle connexion</h3>
     <label>Enregistrée <select id="saved"></select></label>
     <label>Nom <input name="name" required></label>
-    <label>Moteur <select name="kind"><option value="sqlite">SQLite</option><option value="postgresql">PostgreSQL</option><option value="mysql">MySQL / MariaDB</option><option value="redshift">Amazon Redshift</option><option value="redis">Redis</option><option value="mongodb">MongoDB</option></select></label>
+    <label>Moteur <select name="kind"><option value="sqlite">SQLite</option><option value="postgresql">PostgreSQL</option><option value="mysql">MySQL / MariaDB</option><option value="redshift">Amazon Redshift</option><option value="redis">Redis</option><option value="mongodb">MongoDB</option><option value="opensearch">OpenSearch</option><option value="elasticsearch">Elasticsearch</option></select></label>
     <label>Environnement <select name="env"><option value="local">Local</option><option value="test">Test</option><option value="prod">Production</option></select></label>
     <label>Couleur <span class="row"><input type="color" name="color" value="#16a34a" style="width:60px;height:30px;padding:2px"><button type="button" id="colordef" class="flat">Couleur de l’environnement</button></span></label>
     <label class="net">Hôte <input name="host" placeholder="localhost"></label>
@@ -118,6 +118,7 @@ dialog h3{margin:0 0 12px}dialog label{display:grid;grid-template-columns:110px 
       <label>Clé privée <input name="ssh_key" placeholder="~/.ssh/id_ed25519"></label>
     </details>
     <label class="net">SSL <select name="sslmode"><option value="">par défaut</option><option value="require">exiger</option></select></label>
+    <label class="search" hidden>Certificat CA <input name="ssl_ca" placeholder="si auto-signé, avec SSL exigé"></label>
     <label class="check file"><input type="checkbox" name="create"> Créer le fichier s'il n'existe pas</label>
     <label class="check"><input type="checkbox" name="readonly"> Lecture seule (garde-fou)</label>
     <label class="check"><input type="checkbox" name="save" checked> Enregistrer (sans le mot de passe)</label>
@@ -309,7 +310,7 @@ async function run(override, source) {
     tab.data = await api('query', {id, sql, limit:source ? 0 : +$('#limit').value, timeout:+$('#timeout').value});
     tab.data.source = source; tab.error = null; tab.index = Math.max(0, tab.data.results.length - 1);
     if (!override) remember(sql, connName);
-    if (/\b(create|alter|drop|rename)\b/i.test(sql)) loadSchema(id);
+    if (/\b(create|alter|drop|rename)\b|^\s*(put|delete)\s+(?!from\b)\S/im.test(sql)) loadSchema(id);
   } catch (e) { tab.data = null; tab.error = e.message; }
   running = null; busy(false); show();
 }
@@ -496,7 +497,7 @@ function side() {
   const list = (c.schema || []).filter(t => t.name.toLowerCase().includes(f) || t.columns.some(x => x.name.toLowerCase().includes(f)));
   for (const t of list) {
     const open = el('button', {className:'open', textContent:'Ouvrir', onclick:e => { e.preventDefault(); openTable(t); }});
-    const label = (c.cfg.kind === 'sqlite' ? '' : t.schema + '.') + t.name;
+    const label = (c.cfg.kind === 'sqlite' || !t.schema ? '' : t.schema + '.') + t.name;
     box.append(el('details', {}, el('summary', {}, (t.type === 'view' ? '◫ ' : '▦ ') + label, open),
       ...t.columns.map(col => el('div', {className:'col', title:'Insérer dans l’éditeur', onclick:() => { $('#sql').focus(); document.execCommand('insertText', false, col.name); }},
         el('b', {textContent:col.pk ? '⚷ ' : ''}), `${col.name}  ${col.type || ''}`))));
@@ -515,7 +516,7 @@ function context() {
   document.body.style.setProperty('--env', c ? colorOf(c.cfg) : 'var(--line)');
   document.body.classList.toggle('connected', !!c);
   $('#badge').textContent = c ? {local:'● LOCAL', test:'● TEST', prod:'● PRODUCTION'}[env] : 'Hors ligne';
-  $('#where').textContent = c ? `${c.cfg.name} · ${c.cfg.kind} · ${c.cfg.kind === 'sqlite' ? c.cfg.database : (c.cfg.host || 'localhost') + ' / ' + c.cfg.database}${c.cfg.readonly ? ' · lecture seule' : ''}` : '';
+  $('#where').textContent = c ? `${c.cfg.name} · ${c.cfg.kind} · ${c.cfg.kind === 'sqlite' ? c.cfg.database : (c.cfg.host || 'localhost') + (c.cfg.database ? ' / ' + c.cfg.database : '')}${c.cfg.readonly ? ' · lecture seule' : ''}` : '';
   side();
 }
 async function loadSchema(id) {

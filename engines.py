@@ -1,8 +1,16 @@
-"""Lot 3 : Redshift, Redis, MongoDB et tableau de bord de performance."""
+"""Lot 3 : Redshift, Redis, MongoDB, OpenSearch, Elasticsearch et tableau de bord de performance."""
+import base64
+import http.client
 import json
+import re
 import shlex
+import ssl
 import threading
 import time
+import urllib.error
+import urllib.parse
+import urllib.request
+from pathlib import Path
 
 import app
 
@@ -168,6 +176,275 @@ class MongoSession(Other):
         self.client.close()
 
 
+class NoRedirect(urllib.request.HTTPRedirectHandler):
+    def redirect_request(self, *args, **kwargs):  # l'identifiant ne doit suivre aucune redirection
+        return None
+
+
+HTTP_LINE = re.compile(r"(GET|POST|PUT|DELETE|HEAD)\s+(\S+)\s*$", re.I)
+SQL_START = re.compile(r"(select|show|describe)\b", re.I)
+
+
+def parse_requests(source):
+    """Découpe le texte de l'éditeur : « GET /index/_search » suivi d'un corps JSON facultatif."""
+    requests = []
+    for line in source.splitlines():
+        stripped = line.strip()
+        if stripped.startswith(("#", "//")):
+            continue
+        match = HTTP_LINE.match(stripped)
+        if match:
+            requests.append([match[1].upper(), match[2], []])
+        elif stripped:
+            if not requests:
+                raise ValueError("Commencez par une ligne comme « GET /mon-index/_search », ou par SELECT.")
+            requests[-1][2].append(line)
+    parsed = []
+    for method, path, lines in requests:
+        bulk = path.split("?")[0].rstrip("/").endswith(("_bulk", "_msearch"))
+        body = "\n".join(lines) + ("\n" if bulk else "") if lines else None
+        if body and not bulk:
+            try:
+                json.loads(body)
+            except ValueError as error:
+                raise ValueError(f"JSON invalide après « {method} {path} » : {error}")
+        parsed.append((method, "/" + path.lstrip("/"), body))
+    return parsed
+
+
+def is_read(method, path, body):
+    """Lecture seule : liste blanche. Le chemin est comparé segment par segment, car
+    « POST /index/_doc/_search » créerait un document nommé _search."""
+    parts = [urllib.parse.unquote(p) for p in path.split("?")[0].split("/") if p]
+    if any(p in (".", "..") or "/" in p for p in parts):
+        return False
+    if method in ("GET", "HEAD"):
+        return not {"_flush", "_refresh", "_forcemerge"} & set(parts)
+    if method != "POST":
+        return False
+    if parts in (["_sql"], ["_plugins", "_sql"]):
+        try:
+            return bool(SQL_START.match(json.loads(body)["query"].lstrip()))
+        except (ValueError, KeyError, TypeError, AttributeError):
+            return False
+    if parts == ["_plugins", "_ppl"]:
+        return True
+    if parts and (not parts[0].startswith("_") or parts[0] == "_all"):
+        if len(parts) == 3 and parts[1] == "_explain":
+            return True
+        parts = parts[1:]
+    return parts in (["_search"], ["_count"], ["_msearch"], ["_mget"], ["_analyze"], ["_field_caps"],
+                     ["_validate", "query"], ["_search", "scroll"], ["_search", "template"])
+
+
+def compact(value):
+    if isinstance(value, (dict, list)):
+        return json.dumps(value, ensure_ascii=False)
+    return value
+
+
+def records(items, limit, first=()):
+    columns = list(dict.fromkeys([*first, *(k for item in items for k in item)]))
+    return table(columns or ["résultat"], [[compact(item.get(c)) for c in columns] for item in items], limit)
+
+
+def tabulate(data, limit):
+    """Transforme une réponse JSON en un ou plusieurs tableaux."""
+    if isinstance(data, list):
+        if all(isinstance(item, dict) for item in data):
+            return [records(data, limit)]
+        return [table(["valeur"], [[compact(v)] for v in data], limit)]
+    if not isinstance(data, dict):
+        return [table(["réponse"], [[line] for line in str(data).splitlines()], limit)]
+    hits = data.get("hits")
+    if isinstance(hits, dict) and isinstance(hits.get("hits"), list):
+        documents = []
+        for hit in hits["hits"]:
+            source = hit.get("_source") or {k: v[0] if len(v) == 1 else v for k, v in (hit.get("fields") or {}).items()}
+            documents.append({"_id": hit.get("_id"), **source, "_index": hit.get("_index"), "_score": hit.get("_score")})
+        columns = list(dict.fromkeys(["_id", *(k for d in documents for k in d if k not in ("_index", "_score")),
+                                      "_index", "_score"]))
+        results = []
+        for name, value in (data.get("aggregations") or {}).items():
+            buckets = value.get("buckets") if isinstance(value, dict) else None
+            if isinstance(buckets, dict):
+                buckets = [{"key": key, **bucket} for key, bucket in buckets.items()]
+            rows = buckets if buckets is not None else [value]
+            rows = [{k: v["value"] if isinstance(v, dict) and "value" in v else v for k, v in row.items()} for row in rows]
+            result = records(rows, limit)
+            result["columns"] = [f"{name}.{c}" for c in result["columns"]]
+            results.append(result)
+        if documents or not results:
+            results.append(records(documents, limit, columns))
+        return results
+    return [table(["champ", "valeur"], [[k, compact(v)] for k, v in data.items()], limit)]
+
+
+def flatten(properties, prefix=""):
+    for name, spec in (properties or {}).items():
+        if "properties" in spec:
+            yield from flatten(spec["properties"], prefix + name + ".")
+        else:
+            yield {"name": prefix + name, "type": spec.get("type", "object"), "pk": False}
+
+
+class SearchSession(Other):
+    """OpenSearch et Elasticsearch par leur API web : aucun pilote à installer."""
+
+    def __init__(self, cfg):
+        super().__init__(cfg)
+        host = (cfg.get("host") or "localhost").strip().rstrip("/")
+        scheme = "https" if cfg.get("sslmode") == "require" else "http"
+        if "://" in host:
+            given, host = host.split("://", 1)
+            if given not in ("http", "https") or (scheme == "https" and given != "https"):
+                raise ValueError("Adresse non valable : utilisez http:// ou https:// (https si SSL est exigé).")
+            scheme = given
+        if not host or any(c in host for c in "/@?# "):
+            raise ValueError("Hôte non valable : indiquez seulement un nom ou une adresse.")
+        if host.count(":") > 1 and not host.startswith("["):
+            host = f"[{host}]"
+        self.url = f"{scheme}://{host}:{int(cfg.get('port') or 9200)}"
+        self.headers = {"Accept": "application/json"}
+        user, password = cfg.get("user") or "", cfg.get("password") or ""
+        if user:
+            self.headers["Authorization"] = "Basic " + base64.b64encode(f"{user}:{password}".encode()).decode()
+        elif password:  # sans utilisateur, le mot de passe est une clé d'API Elasticsearch
+            self.headers["Authorization"] = "ApiKey " + password
+        handlers = [NoRedirect, urllib.request.ProxyHandler({})]
+        if scheme == "https":  # le certificat est toujours vérifié
+            context = ssl.create_default_context()
+            if cfg.get("ssl_ca"):
+                context.load_verify_locations(str(Path(cfg["ssl_ca"]).expanduser()))
+            else:
+                try:
+                    import certifi
+                    context.load_verify_locations(certifi.where())
+                except ImportError:
+                    pass
+            handlers.append(urllib.request.HTTPSHandler(context=context))
+        self.opener = urllib.request.build_opener(*handlers)
+        self.flavor, self.version = self.kind, None
+        status, data = self.send("GET", "/", timeout=10, accept=(403,))
+        if status != 403:  # un compte limité à quelques index n'a pas toujours le droit de lire « / »
+            version = data.get("version") if isinstance(data, dict) else None
+            if not isinstance(version, dict):
+                raise ValueError(f"{self.url} ne répond pas comme un serveur OpenSearch ou Elasticsearch.")
+            self.version = version.get("number")
+            self.flavor = "opensearch" if version.get("distribution") == "opensearch" else "elasticsearch"
+
+    def send(self, method, path, body=None, timeout=30, accept=()):
+        headers = dict(self.headers)
+        if body is not None:
+            bulk = path.split("?")[0].rstrip("/").endswith(("_bulk", "_msearch"))
+            headers["Content-Type"] = "application/x-ndjson" if bulk else "application/json"
+        url = self.url + urllib.parse.quote(path, safe="/?&=%,*:+-._~!$'()@;")
+        request = urllib.request.Request(url, body.encode() if body is not None else None, headers, method=method)
+        try:
+            with self.opener.open(request, timeout=timeout + 5 if timeout else 300) as response:
+                status, raw, kind = response.status, response.read(), response.headers.get("Content-Type", "")
+        except urllib.error.HTTPError as error:
+            status, raw, kind = error.code, error.read(), error.headers.get("Content-Type", "")
+            if status not in accept:
+                raise ValueError(self.explain(status, raw))
+        except ssl.SSLCertVerificationError as error:
+            raise ValueError(self.untrusted(error))
+        except urllib.error.URLError as error:
+            if isinstance(error.reason, ssl.SSLCertVerificationError):
+                raise ValueError(self.untrusted(error.reason))
+            raise ValueError(f"Serveur injoignable ({self.url}) : {error.reason}. Vérifiez l'hôte, le port et SSL.")
+        except (OSError, http.client.HTTPException) as error:
+            raise ValueError(f"Échange interrompu avec {self.url} : {error}. Vérifiez SSL (http ou https).")
+        content = raw.decode("utf-8", "replace")
+        if "json" in kind and content:
+            return status, json.loads(content)
+        return status, content
+
+    def untrusted(self, error):
+        return (f"Certificat non reconnu : {error.verify_message}. Pour un certificat auto-signé, indiquez le fichier "
+                "de l'autorité dans « Certificat CA ».")
+
+    def explain(self, status, raw):
+        try:
+            error = json.loads(raw)["error"]
+            if isinstance(error, dict):
+                error = " : ".join(str(error[k]) for k in ("type", "reason", "details") if error.get(k))
+        except (ValueError, KeyError, TypeError):
+            error = raw.decode("utf-8", "replace")[:300].strip()
+        hint = {401: "Identifiants refusés. ", 403: "Droits insuffisants. "}.get(status, "")
+        return f"{hint}Erreur {status} : {error or 'sans détail'}"
+
+    def execute(self, source, limit, timeout):
+        lines = [l for l in source.splitlines() if l.strip() and not l.strip().startswith(("#", "//", "--"))]
+        if not lines:
+            return []
+        if SQL_START.match(lines[0].strip()):
+            return [self.sql("\n".join(lines).strip().rstrip(";"), limit, timeout)]
+        requests = parse_requests(source)
+        if self.readonly:
+            for method, path, body in requests:  # tout vérifier avant d'envoyer quoi que ce soit
+                if not is_read(method, path, body):
+                    raise ValueError(f"Lecture seule : {method} {path} refusé.")
+        results = []
+        for method, path, body in requests:
+            route, _, query = path.partition("?")
+            if route.startswith("/_cat") and "format=" not in query:
+                path += ("&" if query else "?") + "format=json"
+            status, data = self.send(method, path, body, timeout, accept=(404,) if method == "HEAD" else ())
+            results += [table(["réponse"], [[status]])] if method == "HEAD" else tabulate(data, limit)
+        return results
+
+    def sql(self, query, limit, timeout):
+        if self.flavor == "opensearch":
+            data = self.send("POST", "/_plugins/_sql", json.dumps({"query": query}), timeout)[1]
+            columns = [c.get("alias") or c["name"] for c in data["schema"]]
+            rows, cursor = data["datarows"], None
+        else:
+            body = {"query": query, **({"fetch_size": min(limit + 1, 10000)} if limit else {})}
+            data = self.send("POST", "/_sql", json.dumps(body), timeout)[1]
+            columns, rows, cursor = [c["name"] for c in data["columns"]], data["rows"], data.get("cursor")
+            if cursor:
+                self.send("POST", "/_sql/close", json.dumps({"cursor": cursor}), timeout)
+        result = table(columns, [[compact(v) for v in r] for r in rows], limit)
+        result["truncated"] = result["truncated"] or bool(cursor)
+        return result
+
+    def schema(self):
+        pattern = (self.cfg.get("database") or "*").strip()
+        if "/" in pattern or "?" in pattern:
+            raise ValueError("Filtre d'index non valable.")
+        mappings = self.send("GET", f"/{pattern}/_mapping")[1]
+        found = []
+        for name, value in sorted(mappings.items()):
+            if name.startswith(".") and not pattern.startswith("."):
+                continue  # index internes
+            columns = [{"name": "_id", "type": "keyword", "pk": True},
+                       *flatten(value.get("mappings", {}).get("properties"))]
+            found.append({"schema": "", "name": name, "type": "index", "columns": columns})
+        return found
+
+    def activity(self, add):
+        for title, path, columns in (
+                ("Santé du cluster", "/_cluster/health", None),
+                ("Nœuds", "/_cat/nodes?format=json&h=name,node.role,heap.percent,ram.percent,cpu,load_1m",
+                 ["name", "node.role", "heap.percent", "ram.percent", "cpu", "load_1m"]),
+                ("Index", "/_cat/indices?format=json&h=index,health,status,docs.count,store.size,pri,rep",
+                 ["index", "health", "status", "docs.count", "store.size", "pri", "rep"])):
+            try:
+                data = self.send("GET", path, timeout=15)[1]
+            except ValueError as error:  # droits insuffisants sur cette partie seulement
+                add(title, ["indisponible"], [[str(error)]])
+                continue
+            if columns is None:
+                add(title, ["mesure", "valeur"], [[k, v] for k, v in data.items()])
+            else:
+                add(title, columns, [[item.get(c) for c in columns] for item in data
+                                     if not str(item.get("index", "")).startswith(".")])
+
+    def close(self):
+        pass
+
+
 class RedshiftSession(app.Session):
     """Variante de PostgreSQL. Non testée contre un vrai cluster Redshift."""
 
@@ -191,7 +468,8 @@ class RedshiftSession(app.Session):
         return list(tables.values())
 
 
-FACTORY = {"redis": RedisSession, "mongodb": MongoSession, "redshift": RedshiftSession}
+FACTORY = {"redis": RedisSession, "mongodb": MongoSession, "redshift": RedshiftSession,
+           "opensearch": SearchSession, "elasticsearch": SearchSession}
 
 
 def make_session(cfg):
@@ -214,6 +492,9 @@ def activity(session, data):
         status = session.db.command("serverStatus")
         add("Serveur", ["mesure", "valeur"], [["version", status.get("version")], ["uptime (s)", status.get("uptime")],
             ["connexions", status.get("connections", {}).get("current")], ["opérations", str(status.get("opcounters"))]])
+        return sections
+    if isinstance(session, SearchSession):
+        session.activity(add)
         return sections
     if getattr(session, "redshift", False):
         raise ValueError("Tableau de bord non disponible pour Redshift.")
