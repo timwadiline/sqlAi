@@ -86,14 +86,14 @@ const bXlsx = el('button', {textContent:'Excel', disabled:true});
 $('#json').after(bXlsx);
 new MutationObserver(() => bXlsx.disabled = $('#json').disabled).observe($('#json'), {attributes:true});
 bXlsx.onclick = guard(async () => {
-  const r = result(), {data} = await api('xlsx', {columns:r.columns, rows:visible(r)});
+  const r = exported(result()), {data} = await api('xlsx', {columns:r.columns, rows:r.rows});
   saveBlob('resultat.xlsx', new Blob([Uint8Array.from(atob(data), ch => ch.charCodeAt(0))]));
 });
 
 /* 3. Tester la connexion */
 function formConfig() {
   const cfg = Object.fromEntries(new FormData(form));
-  for (const k of ['create', 'readonly', 'save']) cfg[k] = form.elements[k].checked;
+  for (const k of ['create', 'readonly', 'save', 'vault']) cfg[k] = form.elements[k].checked;
   return cfg;
 }
 const bTest = el('button', {type:'button', textContent:'Tester'});

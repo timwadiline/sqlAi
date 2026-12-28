@@ -23,6 +23,11 @@ TASKS = {
     "explain": "Explique simplement ce que fait la requête.",
     "fix": "Corrige la requête à partir du message d'erreur et dis ce qui n'allait pas.",
     "optimize": "Propose une version plus rapide ou des index, et dis pourquoi.",
+    "plan": "Explique ce plan d'exécution en langage simple, signale ce qui coûte cher, puis propose des index "
+            "ou une réécriture, et dis pourquoi.",
+    "document": "Décris en une phrase courte chaque table et les colonnes dont le sens n'est pas évident. Réponds "
+                "uniquement par un bloc ```json : un objet dont les clés sont « schema.table » ou "
+                "« schema.table.colonne » et les valeurs les descriptions.",
 }
 
 
@@ -97,6 +102,9 @@ def describe(session):
     if not getattr(session, "redshift", False):
         lines += [f"Lien : {l['table']}.{l['column']} -> {l['ref_table']}.{l['ref_column']}"
                   for l in advanced.relations(session, {})]
+    import extras
+    notes = extras.read_data().get("descriptions", {}).get(session.cfg.get("name") or "", {})
+    lines += [f"Description de {key} : {str(value)[:300]}" for key, value in notes.items() if value]
     text = "\n".join(lines)
     return text if len(text) <= 40000 else text[:40000] + "\n(structure tronquée)"
 
@@ -184,14 +192,16 @@ def assist(session, data):
     question, sql = (data.get("question") or "").strip(), (data.get("sql") or "").strip()
     if task == "generate" and not question:
         raise ValueError("Décrivez ce que vous voulez obtenir.")
-    if task != "generate" and not sql:
+    if task not in ("generate", "document") and not sql:
         raise ValueError("Écrivez d'abord une requête dans l'éditeur.")
     system = system_prompt(session)
     parts = [TASKS[task], "Structure :\n" + describe(session)]
     if question:
         parts.append("Demande : " + question)
-    if sql and task != "generate":
+    if sql and task not in ("generate", "document"):
         parts.append("Requête :\n" + sql)
+    if task == "plan":  # le plan est calculé sans exécuter la requête
+        parts.append("Plan d'exécution :\n" + json.dumps(advanced.plan(session, {"sql": sql}), ensure_ascii=False)[:20000])
     if task == "fix" and data.get("error"):
         parts.append("Erreur : " + data["error"])
     answer = complete(system, "\n\n".join(parts))

@@ -120,6 +120,7 @@ dialog h3{margin:0 0 12px}dialog label{display:grid;grid-template-columns:110px 
     <label class="net">SSL <select name="sslmode"><option value="">par défaut</option><option value="require">exiger</option></select></label>
     <label class="search" hidden>Certificat CA <input name="ssl_ca" placeholder="si auto-signé, avec SSL exigé"></label>
     <label class="check file"><input type="checkbox" name="create"> Créer le fichier s'il n'existe pas</label>
+    <label class="check net"><input type="checkbox" name="vault"> Mémoriser le mot de passe dans le coffre du système</label>
     <label class="check"><input type="checkbox" name="readonly"> Lecture seule (garde-fou)</label>
     <label class="check"><input type="checkbox" name="save" checked> Enregistrer (sans le mot de passe)</label>
     <div id="edithint" style="color:var(--dim)" hidden>La connexion sera rouverte : une transaction en cours sera annulée.</div>
@@ -140,7 +141,7 @@ const $ = s => document.querySelector(s), $$ = s => document.querySelectorAll(s)
 const token = location.hash.slice(1) || sessionStorage.token || '';
 sessionStorage.token = token; history.replaceState(null, '', '/');
 const conns = new Map();
-let tabs = [], active = 0, running = null, savedConns = [], view = 'tables', mode = 'table';
+let tabs = [{name:'Requête 1', sql:''}], active = 0, running = null, savedConns = [], view = 'tables', mode = 'table';
 
 async function api(action, data = {}) {
   const r = await fetch('/api/' + action, {method:'POST', headers:{'X-Token':token}, body:JSON.stringify(data)});
@@ -152,7 +153,7 @@ const esc = s => String(s).replace(/[&<>"]/g, c => ({'&':'&amp;','<':'&lt;','>':
 function el(tag, props = {}, ...kids) { const e = Object.assign(document.createElement(tag), props); e.append(...kids); return e; }
 const current = () => conns.get($('#conns').value);
 /* Confirmations maison : les fenêtres du navigateur sont bloquées dans VS Code */
-function ui(message, value, cancel = true) {
+function ui(message, value, cancel = true, careful = false) {
   return new Promise(done => {
     const input = value === undefined ? null : el('input', {value, style:'width:100%'});
     const yes = el('button', {className:'primary', textContent:'OK'}), no = el('button', {type:'button', textContent:'Annuler', hidden:!cancel});
@@ -160,13 +161,23 @@ function ui(message, value, cancel = true) {
     const d = el('dialog', {className:'ask'}, form); let ok = false;
     form.onsubmit = () => ok = true; no.onclick = () => d.close();
     d.onclose = () => { d.remove(); done(input ? (ok ? input.value : null) : ok); };
-    document.body.append(d); d.showModal(); (input || yes).focus();
+    document.body.append(d); d.showModal(); (input || (careful ? no : yes)).focus();
   });
 }
 const uiConfirm = m => ui(m), uiPrompt = (m, v = '') => ui(m, v), uiAlert = m => ui(m, undefined, false);
 const embedded = window !== window.parent;
 const read = (k, d) => { try { return JSON.parse(localStorage[k]) ?? d; } catch { return d; } };
-const write = (k, v) => { try { localStorage[k] = JSON.stringify(v); } catch {} };
+// Ces données sont aussi écrites sur le disque : le port, donc le stockage du navigateur, peut changer.
+const SHARED = ['history', 'favorites', 'tabs', 'theme', 'descriptions'], pendingSaves = new Map();
+let shareReady = false;
+function share(k, v) {
+  if (!shareReady) return;
+  clearTimeout(pendingSaves.get(k)?.timer);
+  const send = () => { pendingSaves.delete(k); fetch('/api/data_save', {method:'POST', keepalive:JSON.stringify(v).length < 60000, headers:{'X-Token':token}, body:JSON.stringify({key:k, value:v})}).catch(e => say('Non enregistré : ' + e.message)); };
+  pendingSaves.set(k, {send, timer:setTimeout(send, 400)});
+}
+addEventListener('pagehide', () => { for (const [k, p] of pendingSaves) { clearTimeout(p.timer); p.send(); } });
+const write = (k, v) => { try { localStorage[k] = JSON.stringify(v); } catch {} if (SHARED.includes(k)) share(k, v); };
 const say = t => $('#status').textContent = t;
 
 /* Thème et panneaux redimensionnables */
@@ -295,21 +306,26 @@ function risk(sql, env) {
 }
 
 /* Exécution */
+// Complétées par lot4.js (paramètres) et lot5.js (écritures vérifiées).
+let fillParameters = async sql => sql, runChecked = async () => false;
 async function run(override, source) {
   const id = $('#conns').value, tab = tabs[active], box = $('#sql');
   if (running) return;
   if (!id) return openDialog();
   const selection = box.value.slice(box.selectionStart, box.selectionEnd);
-  const sql = override || selection.trim() || box.value;
-  if (!sql.trim()) return;
+  const written = override || selection.trim() || box.value;
+  if (!written.trim()) return;
+  const sql = override ? written : await fillParameters(written, current().cfg.kind);
+  if (sql === null) return;
   const danger = risk(sql, current().cfg.env);
+  if (await runChecked(id, sql, current().cfg)) return remember(written, current().cfg.name);
   if (danger && !await uiConfirm(danger + '\n\nExécuter quand même ?')) return;
   const connName = current().cfg.name;
   running = id; busy(true); say('Exécution…');
   try {
     tab.data = await api('query', {id, sql, limit:source ? 0 : +$('#limit').value, timeout:+$('#timeout').value});
     tab.data.source = source; tab.error = null; tab.index = Math.max(0, tab.data.results.length - 1);
-    if (!override) remember(sql, connName);
+    if (!override) remember(written, connName);
     if (/\b(create|alter|drop|rename)\b|^\s*(put|delete)\s+(?!from\b)\S/im.test(sql)) loadSchema(id);
   } catch (e) { tab.data = null; tab.error = e.message; }
   running = null; busy(false); show();
@@ -320,7 +336,7 @@ $('#stop').onclick = () => running && api('cancel', {id:running}).catch(e => uiA
 $('#explain').onclick = () => {
   const c = current(), box = $('#sql');
   const sql = (box.value.slice(box.selectionStart, box.selectionEnd) || box.value).trim();
-  if (c && sql) run((c.cfg.kind === 'sqlite' ? 'EXPLAIN QUERY PLAN ' : 'EXPLAIN ') + sql);
+  if (c && sql) fillParameters(sql, c.cfg.kind).then(filled => filled !== null && run((c.cfg.kind === 'sqlite' ? 'EXPLAIN QUERY PLAN ' : 'EXPLAIN ') + filled));
 };
 $$('[data-tx]').forEach(b => b.onclick = () => run(b.dataset.tx));
 
@@ -450,9 +466,10 @@ async function download(name, text, type) {
 }
 function safe(v) { const s = v === null ? '' : String(v); return typeof v === 'string' && /^[=+\-@\t\r]/.test(s) && isNaN(s) ? "'" + s : s; }  // injection de formules
 const csvCell = v => /[",;\r\n]/.test(safe(v)) ? '"' + safe(v).replace(/"/g, '""') + '"' : safe(v);
-$('#copy').onclick = () => { const r = result(); copy([r.columns, ...visible(r)].map(x => x.map(v => safe(v).replace(/[\t\r\n]+/g, ' ')).join('\t')).join('\n')); };
-$('#csv').onclick = () => { const r = result(); download('resultat.csv', '\ufeff' + [r.columns, ...visible(r)].map(x => x.map(csvCell).join(',')).join('\r\n'), 'text/csv'); };
-$('#json').onclick = () => { const r = result(); download('resultat.json', JSON.stringify(visible(r).map(row => Object.fromEntries(r.columns.map((c, i) => [c, row[i]]))), null, 2), 'application/json'); };
+let exported = r => ({columns:r.columns, rows:visible(r)});  // complétée par lot4.js
+$('#copy').onclick = () => { const r = exported(result()); copy([r.columns, ...r.rows].map(x => x.map(v => safe(v).replace(/[\t\r\n]+/g, ' ')).join('\t')).join('\n')); };
+$('#csv').onclick = () => { const r = exported(result()); download('resultat.csv', '\ufeff' + [r.columns, ...r.rows].map(x => x.map(csvCell).join(',')).join('\r\n'), 'text/csv'); };
+$('#json').onclick = () => { const r = exported(result()); download('resultat.json', JSON.stringify(r.rows.map(row => Object.fromEntries(r.columns.map((c, i) => [c, row[i]]))), null, 2), 'application/json'); };
 
 /* Panneau latéral : tables, favoris, historique */
 // Historique : une entrée {sql, conn} par requête, 50 par connexion. Les anciennes (texte seul) n'ont pas de connexion.
@@ -466,7 +483,7 @@ function remember(sql, conn) {
 }
 async function star() {
   const sql = $('#sql').value.trim(); if (!sql) return;
-  const name = await uiPrompt('Nom du favori', tabs[active].name); if (!name) return;
+  const name = await uiPrompt('Nom du favori (« Dossier/Nom » pour le ranger)', tabs[active].name); if (!name) return;
   write('favorites', [{name, sql}, ...read('favorites', []).filter(f => f.name !== name)]); say('★ Favori enregistré'); side();
 }
 $('#star').onclick = star;
@@ -576,32 +593,59 @@ $('#forget').onclick = async () => { const s = savedConns[$('#saved').value]; if
 form.onsubmit = async e => {
   e.preventDefault(); $('#ferr').textContent = 'Connexion…';
   const cfg = Object.fromEntries(new FormData(form));
-  for (const k of ['create', 'readonly', 'save']) cfg[k] = form.elements[k].checked;
+  for (const k of ['create', 'readonly', 'save', 'vault']) cfg[k] = form.elements[k].checked;
   try {
     const before = editingConn;
-    const {id} = await api('connect', before ? {...cfg, reuse:before} : cfg);
+    const {id, warning} = await api('connect', before ? {...cfg, reuse:before} : cfg);
     const option = new Option(cfg.name, id);
     if (before) {  // la nouvelle connexion est ouverte : on peut remplacer l'ancienne
       const oldName = conns.get(before).cfg.name;
       await api('disconnect', {id:before}).catch(() => {});
       if (cfg.save && oldName !== cfg.name) await api('forget', {name:oldName});
       conns.delete(before); $(`#conns option[value="${before}"]`).replaceWith(option);
-      if (oldName !== cfg.name) write('history', history_().map(h => h.conn === oldName ? {...h, conn:cfg.name} : h));  // l'historique suit le nom
+      if (oldName !== cfg.name) {  // l'historique et la documentation suivent le nom
+        write('history', history_().map(h => h.conn === oldName ? {...h, conn:cfg.name} : h));
+        const notes = read('descriptions', {});
+        if (notes[oldName]) { notes[cfg.name] = notes[oldName]; delete notes[oldName]; write('descriptions', notes); }
+      }
       for (const t of tabs) { if (t.table?.id === before) t.table.id = id; if (t.data?.source?.id === before) t.data.source.id = id; }
       editingConn = null; form.reset();  // la prochaine « nouvelle connexion » repart à vide
     } else $('#conns').append(option);
     conns.set(id, {cfg:{...cfg, password:undefined}}); $('#conns').value = id;
     form.password.value = ''; $('#dlg').close(); context(); show(); loadSchema(id);
+    if (warning) uiAlert(warning);
   } catch (err) { $('#ferr').textContent = err.message; }
 };
 
-tabs = read('tabs', []);
-if (!tabs.length) tabs = [{name:'Requête 1', sql:''}];
-context(); select(0); openDialog();
+async function start() {
+  try {
+    const saved = await api('data_load');
+    for (const k of SHARED) {
+      if (k in saved) { try { localStorage[k] = JSON.stringify(saved[k]); } catch {} }
+    }
+    shareReady = true;
+    for (const k of SHARED) if (!(k in saved) && read(k, null) !== null) share(k, read(k, null));  // première fois : reprendre l'existant
+  } catch (e) { say('Historique non chargé : ' + e.message); }
+  document.documentElement.dataset.theme = read('theme', document.documentElement.dataset.theme);
+  tabs = read('tabs', []);
+  if (!tabs.length) tabs = [{name:'Requête 1', sql:''}];
+  context(); select(0); openDialog();
+}
+addEventListener('DOMContentLoaded', start);  // après les autres scripts
+addEventListener('focus', async () => {
+  if (!shareReady) return;
+  try {
+    const saved = await api('data_load');
+    for (const k of ['history', 'favorites', 'descriptions']) if (k in saved && !pendingSaves.has(k)) localStorage[k] = JSON.stringify(saved[k]);
+    side();
+  } catch {}
+});
 </script>
 <script src="/lot1.js"></script>
 <script src="/lot2.js"></script>
 <script src="/lot3.js"></script>
 <script src="/ai.js"></script>
+<script src="/lot4.js"></script>
+<script src="/lot5.js"></script>
 </body>
 </html>

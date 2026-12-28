@@ -47,3 +47,29 @@ jobs:
         env:
           SQLAI_SEARCH_URL: http://localhost:9200
           SQLAI_SEARCH_KIND: ${{ matrix.kind }}
+
+  serveurs:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16
+        ports: ["5432:5432"]
+        env: {POSTGRES_PASSWORD: essai}
+        options: --health-cmd pg_isready --health-interval 5s --health-retries 20
+      mariadb:
+        image: mariadb:11
+        ports: ["3306:3306"]
+        env: {MARIADB_ROOT_PASSWORD: essai, MARIADB_DATABASE: test_a}
+        options: --health-cmd "healthcheck.sh --connect --innodb_initialized" --health-interval 5s --health-retries 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: {python-version: "3.12"}
+      - run: pip install -r requirements.txt
+      - run: python -m unittest discover -s tests -p test_extras.py -v
+        env:
+          SQLAI_PG_PORT: "5432"
+          SQLAI_PG_PASSWORD: essai
+          SQLAI_MY_PORT: "3306"
+          SQLAI_MY_USER: root
+          SQLAI_MY_PASSWORD: essai

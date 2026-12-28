@@ -37,7 +37,7 @@ Le navigateur s'ouvre tout seul. Sinon, copiez l'adresse affichée (avec la part
 ## À savoir
 - Le serveur n'écoute que sur votre machine (127.0.0.1) et exige un jeton tiré à chaque lancement.
 - Les connexions enregistrées sont dans ~/.sqlai.json, sans les mots de passe.
-- L'historique, les favoris et les onglets restent dans le navigateur : n'y laissez pas de secrets.
+- L'historique, les favoris et les onglets sont enregistrés en clair sur ce PC : n'y laissez pas de secrets.
 - « Lecture seule » évite les erreurs, mais le SQL peut la désactiver. Pour une vraie protection,
   utilisez un compte de base qui n'a que le droit de lire.
 - La limite de lignes porte sur l'affichage. Sur PostgreSQL et MySQL, tout le résultat est d'abord
@@ -60,6 +60,27 @@ rechargement. Seuls les 12 derniers messages sont envoyés, avec la structure de
 ## Clés étrangères
 Dans une table ouverte avec « Ouvrir », la flèche ↗ à côté d'une valeur ouvre la ligne référencée.
 Une clé composée de plusieurs colonnes n'est suivie que sur la colonne cliquée.
+
+## Confort
+- Paramètres : `WHERE ville = :ville` demande la valeur à l'exécution.
+- Ctrl/Cmd + Maj + Entrée : exécute l'instruction sous le curseur.
+- Résultats : « Filtres » (texte, `=exact`, `!exclu`, `>10`, `NULL`), « Colonnes » pour masquer, bord d'en-tête à glisser.
+- Favoris : « Dossier/Nom » les range ; export et import dans l'onglet Favoris.
+
+## Comparer, copier, documenter
+- « Comparer » : deux structures (avec script à relire), deux résultats de SELECT, ou copie d'une table.
+- « Documentation » : décrivez tables et colonnes, exportez en Markdown. Ces descriptions sont transmises
+  à l'IA quand le mode IA est activé.
+
+## Production
+Avec l'environnement « Production », un INSERT, UPDATE ou DELETE est d'abord exécuté dans une transaction
+à part ; le nombre de lignes est affiché, puis vous validez ou annulez (annulation après 2 minutes).
+Pendant ce temps les lignes (ou le fichier SQLite) sont verrouillées. Les tables MySQL MyISAM ne peuvent pas
+être annulées. Déclencheurs et séquences peuvent avoir des effets que l'annulation ne défait pas.
+
+## Données enregistrées
+Historique, favoris, onglets et descriptions : `~/.sqlai-data.json`, en clair. « Mémoriser le mot de passe »
+utilise le coffre du système (Windows, macOS, Secret Service) ; le reste n'écrit jamais de mot de passe.
 
 ## Tests
     python -m unittest discover -s tests

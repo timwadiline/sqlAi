@@ -18,7 +18,7 @@ def main():
     threading.Thread(target=server.serve_forever, daemon=True).start()
     if "--check" in sys.argv:
         import urllib.request
-        for name in ("", "lot1.js", "lot2.js", "lot3.js", "ai.js"):
+        for name in ("", "lot1.js", "lot2.js", "lot3.js", "ai.js", "lot4.js", "lot5.js"):
             urllib.request.urlopen(url.split("#")[0] + name).read()
         return print("OK")
     try:

@@ -176,13 +176,15 @@ def xlsx(data):
 
 def test(data):
     import engines
+    import extras
+    data = extras.vault_fill(data)
     session = engines.make_session({**data, "create": False} if data.get("kind") == "sqlite" else data)
     session.close()
     return {}
 
 
 PROFILE_KEYS = {"name", "kind", "env", "host", "port", "user", "database", "sslmode", "ssl_ca",
-                "readonly", "color", "ssh_host", "ssh_port", "ssh_user", "ssh_key"}
+                "readonly", "color", "ssh_host", "ssh_port", "ssh_user", "ssh_key", "vault"}
 
 
 def import_profiles(data):

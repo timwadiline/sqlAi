@@ -327,16 +327,27 @@ def api(action, data):
                 str(data.get(k) or "") == str(previous.request.get(k) or "") for k in same):
             data["password"] = previous.request.get("password", "")
         import engines
+        import extras
+        data = extras.vault_fill(data)
         session = engines.make_session(data)
         session.request = data
+        warning = ""
+        try:
+            extras.vault_store(data)
+        except Exception as error:  # la connexion est bonne : signaler seulement
+            warning = f"Mot de passe non mémorisé : {error}"
         sid = uuid.uuid4().hex
         SESSIONS[sid] = session
         if data.get("save"):
             # Le mot de passe n'est jamais écrit sur le disque.
             entry = {k: v for k, v in data.items() if k not in ("password", "save", "create")}
             store([s for s in load_saved() if s.get("name") != entry.get("name")] + [entry])
-        return {"id": sid}
+        return {"id": sid, "warning": warning}
     if action == "forget":
+        import extras
+        for profile in load_saved():
+            if profile.get("name") == data.get("name") and profile.get("vault"):
+                extras.vault_forget(profile)
         store([s for s in load_saved() if s.get("name") != data.get("name")])
         return {}
     session = SESSIONS.get(data.get("id"))
@@ -356,6 +367,8 @@ def api(action, data):
         session.cancel()
         return {}
     if action == "disconnect":
+        import extras
+        extras.abandon(session)
         session.cancel()
         with session.lock:
             session.close()
@@ -407,6 +420,7 @@ def load_features():
     import advanced
     import ai
     import engines
+    import extras
     import features
     GLOBAL_ACTIONS.update(features.GLOBAL)
     SESSION_ACTIONS.update(features.SESSION)
@@ -414,6 +428,8 @@ def load_features():
     SESSION_ACTIONS.update(engines.SESSION)
     GLOBAL_ACTIONS.update(ai.GLOBAL)
     SESSION_ACTIONS.update(ai.SESSION)
+    GLOBAL_ACTIONS.update(extras.GLOBAL)
+    SESSION_ACTIONS.update(extras.SESSION)
 
 
 def main():

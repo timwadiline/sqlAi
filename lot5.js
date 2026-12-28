@@ -1,0 +1,223 @@
+/* Lot 5 : comparer, copier, documenter, écritures vérifiées */
+const sqlConnections = () => [...conns].filter(([, c]) => ['sqlite', 'postgresql', 'mysql'].includes(c.cfg.kind));
+const connectionSelect = (list, chosen) => el('select', {}, ...list.map(([id, c]) => new Option(`${c.cfg.name} (${c.cfg.env || 'local'})`, id, false, id === chosen)));
+function needTwo() {
+  const list = sqlConnections();
+  if (list.length < 2) throw new Error('Ouvrez deux connexions SQL (bouton « + Connexion »), puis recommencez.');
+  return list;
+}
+
+/* Comparer deux structures et préparer le script */
+function diffSchemas(a, b, kind, bKind) {
+  // MySQL : le « schéma » est le nom de la base, qui diffère souvent d'un environnement à l'autre.
+  const single = s => new Set(s.map(t => t.schema)).size <= 1;
+  const byName = kind === 'mysql' && single(a) && single(b);
+  const key = t => (byName ? '' : t.schema + '.') + t.name;
+  const tables = s => new Map(s.filter(t => t.type === 'table').map(t => [key(t), t]));
+  const left = tables(a), right = tables(b), lines = [], script = [];
+  const full = t => (bKind === 'postgresql' ? quote(bKind, t.schema) + '.' : '') + quote(bKind, t.name);
+  const q = n => quote(bKind, n);
+  for (const [name, t] of left) {
+    const other = right.get(name);
+    if (!other) {
+      lines.push(['Table absente de B', name, '']);
+      const keys = t.columns.filter(c => c.pk).map(c => q(c.name));
+      script.push(`CREATE TABLE ${full(t)} (\n  ${[...t.columns.map(c => `${q(c.name)} ${c.type || ''}`.trim()), ...(keys.length ? [`PRIMARY KEY (${keys.join(', ')})`] : [])].join(',\n  ')}\n);`);
+      continue;
+    }
+    const theirs = new Map(other.columns.map(c => [c.name, c])), mine = new Set(t.columns.map(c => c.name));
+    for (const c of t.columns) {
+      const d = theirs.get(c.name);
+      if (!d) {
+        lines.push(['Colonne absente de B', `${name}.${c.name}`, c.type]);
+        script.push(`ALTER TABLE ${full(other)} ADD COLUMN ${q(c.name)} ${c.type || ''};`);
+      } else if ((c.type || '').toLowerCase() !== (d.type || '').toLowerCase()) {
+        lines.push(['Type différent', `${name}.${c.name}`, `A : ${c.type} · B : ${d.type}`]);
+        script.push(`-- Type à revoir : ${other.name}.${c.name} est « ${d.type} », « ${c.type} » dans la référence.`);
+      }
+      if (d && !!c.pk !== !!d.pk) lines.push(['Clé primaire différente', `${name}.${c.name}`, `A : ${c.pk ? 'oui' : 'non'} · B : ${d.pk ? 'oui' : 'non'}`]);
+    }
+    for (const d of other.columns) if (!mine.has(d.name)) {
+      lines.push(['Colonne en trop dans B', `${name}.${d.name}`, d.type]);
+      script.push(`-- ALTER TABLE ${full(other)} DROP COLUMN ${q(d.name)};  -- détruit les données`);
+    }
+  }
+  for (const [name, t] of right) if (!left.has(name)) {
+    lines.push(['Table en trop dans B', name, '']);
+    script.push(`-- DROP TABLE ${full(t)};  -- détruit les données`);
+  }
+  return {lines, script:script.join('\n')};
+}
+function compareSchemas() {
+  const list = needTwo(), first = connectionSelect(list, $('#conns').value), second = connectionSelect(list, list.find(([id]) => id !== first.value)[0]);
+  const out = el('div', {style:'max-height:50vh;overflow:auto;margin-top:8px'}), use = el('button', {textContent:'Script dans un onglet', hidden:true});
+  const d = modal('Comparer deux structures', el('label', {}, 'A : référence', first), el('label', {}, 'B : à mettre à jour', second),
+    el('small', {textContent:'Compare tables, colonnes, types et clés primaires. Pas les index, liens, valeurs par défaut ni contraintes.'}), out,
+    el('p', {className:'actions'}, closeButton(), use, el('button', {className:'primary', textContent:'Comparer', onclick:guard(async () => {
+      if (first.value === second.value) throw new Error('Choisissez deux connexions différentes.');
+      const [a, b] = await Promise.all([api('schema', {id:first.value}), api('schema', {id:second.value})]);
+      const A = conns.get(first.value).cfg, B = conns.get(second.value).cfg, {lines, script} = diffSchemas(a, b, A.kind, B.kind);
+      out.replaceChildren(!lines.length ? el('p', {textContent:'✓ Structures identiques sur les points comparés.'}) : el('table', {},
+        el('thead', {}, el('tr', {}, ...['Différence', 'Objet', 'Détail'].map(t => el('th', {textContent:t})))),
+        el('tbody', {}, ...lines.map(l => el('tr', {}, ...l.map(v => el('td', {textContent:v, title:v})))))));
+      use.hidden = !script || A.kind !== B.kind;
+      if (A.kind !== B.kind) out.append(el('p', {textContent:'Moteurs différents : pas de script.'}));
+      use.onclick = () => {
+        d.close(); $('#conns').value = second.value; context(); show();
+        addTab(`-- À exécuter sur « ${B.name} » (B) pour se rapprocher de « ${A.name} » (A). Relisez chaque ligne.\n${script}`, 'Migration');
+        say('Connexion active : ' + B.name);
+      };
+    })})));
+  d.style.width = '720px';
+}
+
+/* Comparer le résultat d'une même lecture sur deux connexions */
+function diffRows(a, b) {
+  const columns = a.columns.filter(c => b.columns.includes(c));
+  const pick = r => row => JSON.stringify(columns.map(c => row[r.columns.indexOf(c)]));
+  const count = new Map();
+  for (const k of b.rows.map(pick(b))) count.set(k, (count.get(k) || 0) + 1);
+  const onlyA = [];
+  for (const k of a.rows.map(pick(a))) count.get(k) ? count.set(k, count.get(k) - 1) : onlyA.push(JSON.parse(k));
+  const onlyB = [...count].flatMap(([k, n]) => Array(n).fill(JSON.parse(k)));
+  return {columns, onlyA, onlyB, columnsA:a.columns.filter(c => !columns.includes(c)), columnsB:b.columns.filter(c => !columns.includes(c))};
+}
+function isRead(sql) {
+  const bare = sql.replace(LEX, (m, comment, str) => comment ? ' ' : str ? "''" : m).trim().replace(/;\s*$/, '');
+  return /^(select|with)\b/i.test(bare) && !bare.includes(';') && !/\b(insert|update|delete|merge|drop|alter|create|truncate|grant|revoke|into)\b/i.test(bare);
+}
+function compareResults() {
+  const list = needTwo(), box = $('#sql');
+  const text = box.value.slice(box.selectionStart, box.selectionEnd).trim() || box.value.trim();
+  if (!isRead(text)) throw new Error('Écrivez (ou sélectionnez) une seule requête SELECT.');
+  const first = connectionSelect(list, $('#conns').value), second = connectionSelect(list, list.find(([id]) => id !== first.value)[0]);
+  const out = el('div', {style:'max-height:50vh;overflow:auto;margin-top:8px'});
+  const table = (title, columns, rows) => el('div', {}, el('h4', {textContent:`${title} : ${rows.length}`}), rows.length ? el('table', {},
+    el('thead', {}, el('tr', {}, ...columns.map(c => el('th', {textContent:c})))),
+    el('tbody', {}, ...rows.slice(0, 200).map(r => el('tr', {}, ...r.map(v => el('td', {textContent:v ?? 'NULL', title:String(v)})))))) : '');
+  const d = modal('Comparer des résultats', el('label', {}, 'A', first), el('label', {}, 'B', second), el('pre', {textContent:text, style:'max-height:15vh;overflow:auto'}), out,
+    el('p', {className:'actions'}, closeButton(), el('button', {className:'primary', textContent:'Comparer', onclick:guard(async () => {
+      if (first.value === second.value) throw new Error('Choisissez deux connexions différentes.');
+      const sql = await fillParameters(text, conns.get(first.value).cfg.kind); if (sql === null) return;
+      out.textContent = 'Exécution…';
+      try {
+        const [a, b] = (await Promise.all([first.value, second.value].map(id => api('query', {id, sql, limit:5000, timeout:+$('#timeout').value})))).map(r => r.results[0]);
+        const r = diffRows(a, b);
+        out.replaceChildren(el('p', {textContent:`A : ${a.rows.length} ligne(s) · B : ${b.rows.length} ligne(s)`}),
+          ...(a.truncated || b.truncated ? [el('p', {className:'err', textContent:'Résultat coupé à 5 000 lignes : la comparaison est incomplète. Filtrez la requête.'})] : []),
+          ...(r.columnsA.length || r.columnsB.length ? [el('p', {textContent:`Colonnes seulement dans A : ${r.columnsA.join(', ') || '—'} · seulement dans B : ${r.columnsB.join(', ') || '—'}`})] : []),
+          ...(!r.onlyA.length && !r.onlyB.length ? [el('p', {textContent:'✓ Mêmes lignes (ordre ignoré, colonnes communes).'})] : [table('Lignes seulement dans A', r.columns, r.onlyA), table('Lignes seulement dans B', r.columns, r.onlyB)]));
+      } catch (e) { out.textContent = e.message; }
+    })})));
+  d.style.width = '720px';
+}
+
+/* Copier une table vers une autre connexion */
+function copyTable() {
+  const id = need(); if (!id) return;
+  const list = sqlConnections(), source = conns.get(id);
+  if (!list.some(([i]) => i === id)) throw new Error('Disponible pour SQLite, PostgreSQL et MySQL/MariaDB.');
+  const tables = source.schema || [];
+  if (!tables.length) throw new Error('Aucune table.');
+  const table = el('select', {}, ...tables.map((t, i) => new Option((source.cfg.kind === 'sqlite' ? '' : t.schema + '.') + t.name, i)));
+  const target = connectionSelect(list, list.find(([i]) => i !== id)?.[0] || id), name = el('input', {value:tables[0].name});
+  const create = el('input', {type:'checkbox', checked:true}), info = el('div', {style:'white-space:pre-wrap;margin:8px 0'});
+  table.onchange = () => name.value = tables[table.value].name;
+  const go = el('button', {className:'primary', textContent:'Copier', onclick:async () => {
+    const t = tables[table.value], destination = conns.get(target.value);
+    if (!await uiConfirm(`Copier ${t.name} de « ${source.cfg.name} » vers ${name.value} sur « ${destination.cfg.name} »${destination.cfg.env === 'prod' ? ' (PRODUCTION)' : ''} ?`)) return;
+    go.disabled = true; info.textContent = 'Copie en cours…';
+    try {
+      const r = await api('copy_table', {id, schema:t.schema, table:t.name, target:target.value, name:name.value, create:create.checked});
+      info.textContent = `✓ ${r.count} ligne(s) copiée(s).`; loadSchema(target.value);
+    } catch (e) { info.textContent = e.message; }
+    go.disabled = false;
+  }});
+  modal('Copier une table depuis « ' + source.cfg.name + ' »', el('label', {}, 'Table', table), el('label', {}, 'Vers', target), el('label', {}, 'Nom à l’arrivée', name),
+    el('label', {className:'check'}, create, ' Créer la table (sinon les lignes sont ajoutées)'),
+    el('small', {textContent:'Jusqu’à 200 000 lignes, tout ou rien. Colonnes, types et clé primaire seulement : ni index, ni liens, ni valeurs par défaut. Entre deux moteurs, les types sont approchés.'}),
+    info, el('p', {className:'actions'}, closeButton(), go));
+}
+
+/* Documentation de la base : descriptions gardées par connexion, et fournies à l'IA */
+function documentation() {
+  const id = need(); if (!id) return;
+  const c = current(), schema = c.schema || [], notes = {...(read('descriptions', {})[c.cfg.name] || {})};
+  if (!schema.length) throw new Error('Aucune table à décrire.');
+  const inputs = new Map();
+  const field = (key, placeholder) => { const i = el('input', {value:notes[key] || '', placeholder, style:'flex:1'}); inputs.set(key, i); return i; };
+  const body = el('div', {style:'max-height:55vh;overflow:auto'}, ...schema.map(t => {
+    const key = `${t.schema}.${t.name}`;
+    return el('details', {open:schema.length <= 3}, el('summary', {textContent:key}),
+      el('div', {className:'row', style:'margin:4px 0'}, field(key, 'À quoi sert cette table ?')),
+      ...t.columns.map(col => el('div', {className:'row', style:'margin:2px 0 2px 16px'}, el('span', {textContent:col.name, style:'width:160px;overflow:hidden;text-overflow:ellipsis'}), field(`${key}.${col.name}`, col.type))));
+  }));
+  const info = el('div');
+  const collect = () => Object.fromEntries([...inputs].map(([k, i]) => [k, i.value.trim()]).filter(([, v]) => v));
+  const save = () => { write('descriptions', {...read('descriptions', {}), [c.cfg.name]:collect()}); info.textContent = '✓ Enregistré'; side(); };
+  const suggest = el('button', {textContent:'✨ Proposer avec l’IA', hidden:!aiOn || !isSql(c.cfg.kind), onclick:async () => {
+    suggest.disabled = true; info.textContent = 'Réflexion en cours…';
+    try {
+      const {answer} = await api('ai', {id, task:'document'});
+      const proposed = JSON.parse(answer.match(/```(?:json)?\s*([\s\S]*?)```/)?.[1] || answer);
+      let n = 0;
+      for (const [key, value] of Object.entries(proposed)) { const i = inputs.get(key); if (i && !i.value && typeof value === 'string') { i.value = value; n++; } }
+      info.textContent = `${n} proposition(s) dans les champs vides. Relisez, puis enregistrez.`;
+    } catch (e) { info.textContent = e instanceof SyntaxError ? 'Réponse de l’IA illisible : réessayez.' : e.message; }
+    suggest.disabled = false;
+  }});
+  const d = modal('Documentation : ' + c.cfg.name, body, info, el('p', {className:'actions'}, suggest,
+    el('button', {textContent:'Exporter en Markdown', onclick:() => {
+      const all = collect(), cell = v => String(v || '').replace(/\|/g, '\\|');
+      download('documentation.md', `# ${c.cfg.name}\n\n` + schema.map(t => `## ${t.schema}.${t.name}\n\n${all[`${t.schema}.${t.name}`] || ''}\n\n| Colonne | Type | Description |\n|---|---|---|\n` + t.columns.map(col => `| ${cell(col.name)}${col.pk ? ' (clé)' : ''} | ${cell(col.type)} | ${cell(all[`${t.schema}.${t.name}.${col.name}`])} |`).join('\n')).join('\n\n'), 'text/markdown');
+    }}), closeButton(), el('button', {className:'primary', textContent:'Enregistrer', onclick:save})));
+  d.style.width = '720px';
+}
+const sideBeforeNotes = side;
+side = function () {
+  sideBeforeNotes();
+  const c = current();
+  if (view !== 'tables' || !c) return;
+  const notes = read('descriptions', {})[c.cfg.name]; if (!notes) return;
+  $$('#side details').forEach(d => {
+    const summary = d.querySelector('summary'), name = summary.textContent.replace(/^[◫▦] /, '').replace(/Ouvrir$/, '');
+    const t = (c.schema || []).find(t => `${t.schema}.${t.name}` === name || t.name === name);
+    if (t) summary.title = notes[`${t.schema}.${t.name}`] || '';
+  });
+};
+
+/* En production : exécuter dans une transaction, montrer le nombre de lignes, puis valider ou annuler */
+runChecked = async function (id, sql, cfg) {
+  if (cfg.env !== 'prod' || cfg.readonly || !['sqlite', 'postgresql', 'mysql'].includes(cfg.kind)) return false;
+  if (ambiguous(sql, cfg.kind)) return false;  // confirmation ordinaire, texte envoyé tel quel
+  const statements = splitStatements(sql).map(s => s.text);
+  const bare = s => s.replace(LEX, (m, comment, str) => comment ? ' ' : str ? "''" : m).trim();
+  if (!statements.length || !statements.every(s => /^(insert|update|delete|replace)\b/i.test(bare(s)) && !/\breturning\b/i.test(bare(s)))) return false;
+  const tab = tabs[active];
+  running = id; busy(true); say('Essai dans une transaction…');
+  let handled = true;
+  try {
+    const r = await api('safe_begin', {id, statements});
+    if (r.skipped) handled = false;
+    else {
+      const lines = statements.map((s, i) => `• ${bare(s).replace(/\s+/g, ' ').slice(0, 70)} → ${r.counts[i]} ligne(s)`);
+      const unfiltered = statements.some(s => /^(update|delete)\b/i.test(bare(s)) && !/\bwhere\b/i.test(bare(s)));
+      const commit = await ui(`PRODUCTION « ${cfg.name} » — rien n’est encore validé.\n\n${lines.join('\n')}${unfiltered ? '\n\n⚠ Sans WHERE : toute la table est touchée.' : ''}\n\nOK : valider (COMMIT). Annuler : ne rien changer.\nAnnulation automatique après ${r.seconds} s.`, undefined, true, true);
+      await api('safe_end', {id, ticket:r.ticket, commit});
+      tab.error = null; tab.index = 0;
+      tab.data = commit ? {results:r.counts.map(n => ({columns:[], rows:[], affected:n})), ms:0} : null;
+      running = null; busy(false); show();
+      say(commit ? '✓ Modifications validées' : 'Annulé : rien n’a changé');
+    }
+  } catch (e) { tab.data = null; tab.error = e.message; running = null; busy(false); show(); }
+  running = null; busy(false);
+  return handled;
+};
+
+addTool('Comparer', () => {
+  const d = modal('Comparer ou copier', el('p', {className:'row', style:'flex-wrap:wrap'},
+    ...[['Deux structures', compareSchemas], ['Deux résultats', compareResults], ['Copier une table', copyTable]].map(([label, fn]) =>
+      el('button', {textContent:label, onclick:() => { d.close(); guard(fn)(); }}))), el('p', {className:'actions'}, closeButton()));
+});
+addTool('Documentation', guard(documentation));
+(window.extraCommands ||= []).push(['Comparer deux structures', guard(compareSchemas)], ['Comparer deux résultats', guard(compareResults)], ['Copier une table vers une autre connexion', guard(copyTable)], ['Documentation de la base', guard(documentation)]);

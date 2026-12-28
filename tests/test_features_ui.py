@@ -1,0 +1,168 @@
+"""Les nouveautés, dans un vrai navigateur (ignoré si Playwright n'est pas installé)."""
+import unittest
+
+from support import HOME, app, database
+
+from test_browser import serve, sync_playwright
+
+import extras
+
+
+@unittest.skipUnless(sync_playwright, "playwright absent")
+class Features(unittest.TestCase):
+    def test_everything(self):
+        extras.DATA.unlink(missing_ok=True)
+        server = serve(app.Handler)
+        other = database()
+        import sqlite3
+        db = sqlite3.connect(other)
+        db.executescript("ALTER TABLE clients ADD COLUMN age INTEGER; DELETE FROM commandes WHERE id=3; CREATE TABLE extra(a TEXT);")
+        db.commit()
+        db.close()
+        try:
+            with sync_playwright() as pw:
+                browser = pw.chromium.launch()
+                page = browser.new_page(viewport={"width": 1280, "height": 760}, accept_downloads=True)
+                errors = []
+                page.on("pageerror", lambda error: errors.append(str(error)))
+                url = f"http://127.0.0.1:{server.server_address[1]}/#{app.TOKEN}"
+                page.goto(url)
+
+                def connect(name, path, env="local"):
+                    if page.locator("#dlg").is_hidden():
+                        page.click("#new")
+                    page.fill("#form [name=name]", name)
+                    page.fill("#form [name=database]", str(path))
+                    page.select_option("#form [name=env]", env)
+                    page.uncheck("#form [name=save]")
+                    page.click("#submit")
+                    page.wait_for_selector("#dlg", state="hidden")
+                    page.wait_for_selector("#side details")
+
+                def run(sql, key="Control+Enter"):
+                    page.fill("#sql", sql)
+                    page.press("#sql", key)
+
+                def cells():
+                    return page.locator("#out tbody tr td:nth-child(2)").all_inner_texts()
+
+                def close():
+                    page.locator("dialog[open] >> text=Fermer").last.click()
+
+                connect("dev", database())
+                # paramètres : « :: » et les chaînes ne sont pas des paramètres
+                run("SELECT nom, ':x' FROM clients WHERE ville = :ville")
+                page.fill("dialog[open] [name=ville]", "Lyon")
+                page.click("dialog[open] >> text=Exécuter")
+                page.wait_for_selector("#out td >> text=Alice")
+                self.assertEqual(cells(), ["Alice"])
+                self.assertEqual(page.evaluate("findParameters(\"select a::text, b[1:n], ':c' -- :d\\n, :e\").map(p => p.name)"), ["e"])
+
+                # un paramètre négatif ne doit pas devenir un commentaire « -- »
+                page.evaluate("parameterValues.set('n', ['-5', false])")
+                run("SELECT 10-:n AS r, 'fin'")
+                page.click("dialog[open] >> text=Exécuter")
+                page.wait_for_selector("#out td >> text=15")
+                self.assertTrue(page.evaluate("ambiguous('SELECT 1 # x; DELETE FROM t', 'mysql')"))
+
+                # instruction sous le curseur
+                page.fill("#sql", "SELECT 'un';\nSELECT 'deux;';\nSELECT 'trois';")
+                page.evaluate("const b = document.querySelector('#sql'); b.focus(); b.setSelectionRange(18, 18)")
+                page.press("#sql", "Control+Shift+Enter")
+                page.wait_for_selector("#out td >> text=deux;")
+                self.assertEqual(cells(), ["deux;"])
+                page.evaluate("const b = document.querySelector('#sql'); b.setSelectionRange(12, 12)")
+                page.press("#sql", "Control+Shift+Enter")
+                page.wait_for_selector("#out td >> text=un")
+
+                # filtres et colonnes
+                run("SELECT id, nom, ville FROM clients")
+                page.wait_for_selector("#out td >> text=Paris")
+                page.click("text=Filtres")
+                page.locator(".colfilter").nth(2).press_sequentially("=par")
+                self.assertEqual(page.locator("#out tbody tr").count(), 0)
+                page.locator(".colfilter").nth(2).press_sequentially("is")
+                self.assertEqual(page.locator("#out tbody tr").count(), 1)
+                page.click("button:text-is('Colonnes')")
+                page.locator("dialog[open] label", has_text="ville").locator("input").uncheck()
+                close()
+                self.assertEqual(page.evaluate("exported(result()).columns"), ["id", "nom"])
+                self.assertTrue(page.locator("#out thead th", has_text="ville").first.is_hidden())
+                page.click("text=Filtres")
+
+                # bibliothèque
+                page.fill("#sql", "SELECT 42")
+                page.click("#star")
+                page.fill("dialog[open] input", "Rapports/Ventes")
+                page.click("dialog[open] >> text=OK")
+                page.click("[data-view=saved]")
+                page.click("#side >> text=📁 Rapports")
+                self.assertTrue(page.is_visible("#side >> text=★ Ventes"))
+                page.click("[data-view=tables]")
+
+                # documentation
+                page.click("text=Documentation")
+                page.locator("dialog[open] input").first.fill("Les acheteurs")
+                page.click("dialog[open] >> text=Enregistrer")
+                close()
+                self.assertEqual(page.get_attribute("#side summary >> nth=0", "title"), "Les acheteurs")
+
+                # comparaisons et copie
+                connect("prod", other, "prod")
+                page.select_option("#conns", label="dev")
+                page.click("button:text-is('Comparer')")
+                page.click("text=Deux structures")
+                page.click("dialog[open] button:text-is('Comparer')")
+                page.wait_for_selector("dialog[open] >> text=Table en trop dans B")
+                self.assertTrue(page.is_visible("dialog[open] >> text=Colonne en trop dans B"))
+                page.click("text=Script dans un onglet")
+                self.assertIn('-- DROP TABLE "extra"', page.input_value("#sql"))
+
+                page.select_option("#conns", label="dev")
+                page.fill("#sql", "SELECT id, total FROM commandes")
+                page.click("button:text-is('Comparer')")
+                page.click("text=Deux résultats")
+                page.click("dialog[open] button:text-is('Comparer')")
+                page.wait_for_selector("dialog[open] >> text=Lignes seulement dans A : 1")
+                close()
+
+                page.click("button:text-is('Comparer')")
+                page.click("text=Copier une table")
+                page.locator("dialog[open] label", has_text="Nom à l’arrivée").locator("input").fill("copie")
+                page.click("dialog[open] button:text-is('Copier')")
+                page.click("dialog.ask button:text-is('OK')")
+                page.wait_for_selector("dialog[open] >> text=2 ligne(s) copiée(s)")
+                close()
+
+                # production : annuler puis valider
+                page.select_option("#conns", label="prod")
+                for answer, left in (("Annuler", ["1", "2"]), ("OK", ["1"])):
+                    run("DELETE FROM commandes WHERE id = 2")
+                    page.wait_for_selector("dialog.ask >> text=→ 1 ligne(s)")
+                    page.click(f"dialog.ask button:text-is('{answer}')")
+                    page.wait_for_selector("#status >> text=" + ("Annulé" if answer == "Annuler" else "validées"))
+                    run("SELECT id FROM commandes")
+                    page.wait_for_function(f"document.querySelectorAll('#out tbody tr').length === {len(left)}")
+                    self.assertEqual(cells(), left)
+
+                # tout revient après un redémarrage sur un autre port
+                page.wait_for_timeout(900)
+                second = serve(app.Handler)
+                fresh = browser.new_page()
+                fresh.on("pageerror", lambda error: errors.append(str(error)))
+                fresh.goto(f"http://127.0.0.1:{second.server_address[1]}/#{app.TOKEN}")
+                fresh.wait_for_selector("#dlg[open]")
+                self.assertEqual(fresh.evaluate("read('favorites', [])[0].name"), "Rapports/Ventes")
+                self.assertTrue(fresh.evaluate("read('history', []).some(h => h.sql.includes(':ville'))"))
+                second.shutdown()
+                second.server_close()
+                page.screenshot(path=str(HOME / "nouveautes.png"))
+                self.assertEqual(errors, [])
+                browser.close()
+        finally:
+            server.shutdown()
+            server.server_close()
+
+
+if __name__ == "__main__":
+    unittest.main()
