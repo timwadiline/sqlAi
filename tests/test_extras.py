@@ -154,6 +154,8 @@ class Servers(unittest.TestCase):
 
     def test_safe_writes(self):
         for s in (self.pg(), self.my()):
+            if s.kind == "mysql":
+                s.run("CREATE DATABASE IF NOT EXISTS test_b")  # absente d'un serveur neuf
             s.run("DROP TABLE IF EXISTS w")
             s.run("CREATE TABLE w(id int PRIMARY KEY)" + (" ENGINE=InnoDB" if s.kind == "mysql" else ""))
             s.run("INSERT INTO w VALUES (1),(2),(3)")
