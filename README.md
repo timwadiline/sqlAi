@@ -70,7 +70,7 @@ Une clé composée de plusieurs colonnes n'est suivie que sur la colonne cliqué
 - Favoris : « Dossier/Nom » les range ; export et import dans l'onglet Favoris.
 
 ## Comparer, copier, documenter
-- Outils > « Comparer » : deux structures, index et clés étrangères compris (avec script à relire), deux résultats de SELECT, ou copie d'une table.
+- Outils > « Comparer » : deux structures, index et clés étrangères compris (avec script à relire ; export Excel, CSV, rapport HTML), deux résultats de SELECT, ou copie d'une table.
 - « Documentation » : décrivez tables et colonnes, exportez en Markdown. Ces descriptions sont transmises
   à l'IA quand le mode IA est activé.
 

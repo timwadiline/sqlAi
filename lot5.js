@@ -7,6 +7,39 @@ function needTwo() {
   return list;
 }
 
+/* Exporter une comparaison : Excel, CSV, rapport HTML (imprimable en PDF) et, pour les structures, le script */
+function exportBar() {
+  const bar = el('div', {className:'row', hidden:true, style:'flex-wrap:wrap;margin-top:8px'});
+  // report : {name, title, notes, columns, rows, sections:[[titre, colonnes, lignes]], script}
+  bar.offer = report => {
+    bar.hidden = !report;
+    if (!report) return bar.replaceChildren();
+    const now = new Date(), day = new Date(now - now.getTimezoneOffset() * 60000).toISOString().slice(0, 10);
+    const file = ext => `${report.name} ${day}`.replace(/[^\p{L}\p{N} ._-]+/gu, '-') + '.' + ext;
+    const button = (label, action) => el('button', {textContent:label, onclick:guard(action)});
+    bar.replaceChildren(el('span', {textContent:'Exporter :'}),
+      button('Excel', async () => {
+        const {data} = await api('xlsx', {columns:report.columns, rows:report.rows});
+        await download(file('xlsx'), new Blob([Uint8Array.from(atob(data), ch => ch.charCodeAt(0))]));
+      }),
+      button('CSV', () => download(file('csv'), '\ufeff' + [report.columns, ...report.rows].map(r => r.map(csvCell).join(',')).join('\r\n'), 'text/csv')),
+      button('Rapport HTML', () => download(file('html'), htmlReport(report, now), 'text/html')),
+      ...(report.script ? [button('Script SQL', () => download(file('sql'), report.script, 'application/sql'))] : []));
+  };
+  return bar;
+}
+// Tout passe par textContent : les noms et les données des bases ne peuvent pas injecter de HTML.
+function htmlReport({title, notes, sections, script}, now) {
+  const row = (tag, values) => el('tr', {}, ...values.map(v => el(tag, {textContent:v === null || v === undefined ? 'NULL' : String(v)})));
+  const body = el('body', {}, el('h1', {textContent:title}), el('p', {textContent:'Le ' + now.toLocaleString('fr-FR')}), ...notes.map(n => el('p', {textContent:n})),
+    ...sections.flatMap(([heading, columns, rows]) => [el('h2', {textContent:`${heading} : ${rows.length}`}),
+      ...(rows.length ? [el('table', {}, el('thead', {}, row('th', columns)), el('tbody', {}, ...rows.map(r => row('td', r))))] : [])]),
+    ...(script ? [el('h2', {textContent:'Script proposé (à relire)'}), el('pre', {textContent:script})] : []));
+  const head = el('head', {}, el('meta'), el('title', {textContent:title}), el('style', {textContent:'body{font:14px system-ui,sans-serif;margin:24px}table{border-collapse:collapse;width:100%}th,td{border:1px solid #ccc;padding:4px 8px;text-align:left;vertical-align:top;overflow-wrap:anywhere}th{background:#f2f2f7}pre{background:#f6f6f9;padding:12px;white-space:pre-wrap}@media print{body{margin:0}tr{break-inside:avoid}}'}));
+  head.firstChild.setAttribute('charset', 'utf-8');
+  return '<!doctype html>\n<html lang="fr">' + head.outerHTML + body.outerHTML + '</html>';
+}
+
 /* Comparer deux structures et préparer le script */
 function diffSchemas(a, b, kind, bKind, sa = {indexes:[], foreign_keys:[]}, sb = {indexes:[], foreign_keys:[]}) {
   // MySQL : le « schéma » est le nom de la base, qui diffère souvent d'un environnement à l'autre.
@@ -93,11 +126,13 @@ async function readStructure(id) {
 }
 function compareSchemas() {
   const list = needTwo(), first = connectionSelect(list, $('#conns').value), second = connectionSelect(list, list.find(([id]) => id !== first.value)[0]);
-  const out = el('div', {style:'max-height:50vh;overflow:auto;margin-top:8px'}), use = el('button', {textContent:'Script dans un onglet', hidden:true});
+  const out = el('div', {style:'max-height:50vh;overflow:auto;margin-top:8px'}), use = el('button', {textContent:'Script dans un onglet', hidden:true}), exports = exportBar();
+  first.onchange = second.onchange = () => { exports.offer(null); out.replaceChildren(); use.hidden = true; };  // ne pas exporter l'ancienne comparaison
   const d = modal('Comparer deux structures', el('label', {}, 'A : référence', first), el('label', {}, 'B : à mettre à jour', second),
-    el('small', {textContent:'Compare tables, colonnes, types, clés primaires, index et clés étrangères. Pas les vues, valeurs par défaut, NOT NULL ni contraintes CHECK.'}), out,
+    el('small', {textContent:'Compare tables, colonnes, types, clés primaires, index et clés étrangères. Pas les vues, valeurs par défaut, NOT NULL ni contraintes CHECK.'}), out, exports,
     el('p', {className:'actions'}, closeButton(), use, el('button', {className:'primary', textContent:'Comparer', onclick:guard(async () => {
       if (first.value === second.value) throw new Error('Choisissez deux connexions différentes.');
+      exports.offer(null);
       const [[a, sa], [b, sb]] = await Promise.all([first.value, second.value].map(readStructure));
       const A = conns.get(first.value).cfg, B = conns.get(second.value).cfg, {lines, script} = diffSchemas(a, b, A.kind, B.kind, sa, sb);
       out.replaceChildren(!lines.length ? el('p', {textContent:'✓ Structures identiques sur les points comparés.'}) : el('table', {},
@@ -105,9 +140,16 @@ function compareSchemas() {
         el('tbody', {}, ...lines.map(l => el('tr', {}, ...l.map(v => el('td', {textContent:v, title:v})))))));
       use.hidden = !script || A.kind !== B.kind;
       if (A.kind !== B.kind) out.append(el('p', {textContent:'Moteurs différents : pas de script.'}));
+      const migration = `-- À exécuter sur « ${B.name} » (B) pour se rapprocher de « ${A.name} » (A). Relisez chaque ligne.\n${script}`;
+      const columns = ['Différence', 'Objet', 'Détail'];
+      exports.offer({name:`structures ${A.name} - ${B.name}`, title:`Comparaison de structures : ${A.name} et ${B.name}`,
+        notes:[`A (référence) : ${A.name} (${A.env || 'local'}, ${A.kind}) · B : ${B.name} (${B.env || 'local'}, ${B.kind})`,
+          'Comparés : tables, colonnes, types, clés primaires, index et clés étrangères. Pas les vues, valeurs par défaut, NOT NULL ni contraintes CHECK.',
+          ...(lines.length ? [] : ['Structures identiques sur les points comparés.'])],
+        columns, rows:lines, sections:[['Différences', columns, lines]], script:script && A.kind === B.kind ? migration : ''});
       use.onclick = () => {
         d.close(); $('#conns').value = second.value; context(); show();
-        addTab(`-- À exécuter sur « ${B.name} » (B) pour se rapprocher de « ${A.name} » (A). Relisez chaque ligne.\n${script}`, 'Migration');
+        addTab(migration, 'Migration');
         say('Connexion active : ' + B.name);
       };
     })})));
@@ -134,15 +176,16 @@ function compareResults() {
   const text = box.value.slice(box.selectionStart, box.selectionEnd).trim() || box.value.trim();
   if (!isRead(text)) throw new Error('Écrivez (ou sélectionnez) une seule requête SELECT.');
   const first = connectionSelect(list, $('#conns').value), second = connectionSelect(list, list.find(([id]) => id !== first.value)[0]);
-  const out = el('div', {style:'max-height:50vh;overflow:auto;margin-top:8px'});
+  const out = el('div', {style:'max-height:50vh;overflow:auto;margin-top:8px'}), exports = exportBar();
+  first.onchange = second.onchange = () => { exports.offer(null); out.replaceChildren(); };
   const table = (title, columns, rows) => el('div', {}, el('h4', {textContent:`${title} : ${rows.length}`}), rows.length ? el('table', {},
     el('thead', {}, el('tr', {}, ...columns.map(c => el('th', {textContent:c})))),
     el('tbody', {}, ...rows.slice(0, 200).map(r => el('tr', {}, ...r.map(v => el('td', {textContent:v ?? 'NULL', title:String(v)})))))) : '');
-  const d = modal('Comparer des résultats', el('label', {}, 'A', first), el('label', {}, 'B', second), el('pre', {textContent:text, style:'max-height:15vh;overflow:auto'}), out,
+  const d = modal('Comparer des résultats', el('label', {}, 'A', first), el('label', {}, 'B', second), el('pre', {textContent:text, style:'max-height:15vh;overflow:auto'}), out, exports,
     el('p', {className:'actions'}, closeButton(), el('button', {className:'primary', textContent:'Comparer', onclick:guard(async () => {
       if (first.value === second.value) throw new Error('Choisissez deux connexions différentes.');
       const sql = await fillParameters(text, conns.get(first.value).cfg.kind); if (sql === null) return;
-      out.textContent = 'Exécution…';
+      out.textContent = 'Exécution…'; exports.offer(null);
       try {
         const [a, b] = (await Promise.all([first.value, second.value].map(id => api('query', {id, sql, limit:5000, timeout:+$('#timeout').value})))).map(r => r.results[0]);
         const r = diffRows(a, b);
@@ -150,6 +193,18 @@ function compareResults() {
           ...(a.truncated || b.truncated ? [el('p', {className:'err', textContent:'Résultat coupé à 5 000 lignes : la comparaison est incomplète. Filtrez la requête.'})] : []),
           ...(r.columnsA.length || r.columnsB.length ? [el('p', {textContent:`Colonnes seulement dans A : ${r.columnsA.join(', ') || '—'} · seulement dans B : ${r.columnsB.join(', ') || '—'}`})] : []),
           ...(!r.onlyA.length && !r.onlyB.length ? [el('p', {textContent:'✓ Mêmes lignes (ordre ignoré, colonnes communes).'})] : [table('Lignes seulement dans A', r.columns, r.onlyA), table('Lignes seulement dans B', r.columns, r.onlyB)]));
+        const A = conns.get(first.value).cfg, B = conns.get(second.value).cfg;
+        const warnings = [...(a.truncated || b.truncated ? ['ATTENTION : résultat coupé à 5 000 lignes, comparaison incomplète.'] : []),
+          ...(r.columnsA.length ? ['Colonnes seulement dans A (non comparées) : ' + r.columnsA.join(', ')] : []),
+          ...(r.columnsB.length ? ['Colonnes seulement dans B (non comparées) : ' + r.columnsB.join(', ')] : [])];
+        // Les avertissements suivent aussi dans Excel et CSV : un fichier transmis seul ne doit pas tromper.
+        const rows = [...warnings.map(w => [w, ...r.columns.map(() => '')]), ...r.onlyA.map(x => [`Seulement dans A (${A.name})`, ...x]), ...r.onlyB.map(x => [`Seulement dans B (${B.name})`, ...x])];
+        if (!r.onlyA.length && !r.onlyB.length) rows.push(['Mêmes lignes sur les colonnes communes', ...r.columns.map(() => '')]);
+        exports.offer({name:`resultats ${A.name} - ${B.name}`, title:`Comparaison de résultats : ${A.name} et ${B.name}`,
+          notes:[`A : ${A.name} (${a.rows.length} ligne(s)) · B : ${B.name} (${b.rows.length} ligne(s))`, 'Requête : ' + sql, ...warnings,
+            ...(!r.onlyA.length && !r.onlyB.length ? ['Mêmes lignes (ordre ignoré, colonnes communes).'] : [])],
+          columns:['Présence', ...r.columns], rows,
+          sections:[[`Lignes seulement dans A (${A.name})`, r.columns, r.onlyA], [`Lignes seulement dans B (${B.name})`, r.columns, r.onlyB]]});
       } catch (e) { out.textContent = e.message; }
     })})));
   d.style.width = '720px';

@@ -24,4 +24,7 @@ Le bouton **Outils** ne propose que ce qui fonctionne avec la base active.
 Avec les bases d'exemple, il manque à B une colonne et trois index. « Script dans un onglet » prépare le SQL :
 relisez-le, puis exécutez-le sur B. Les suppressions sont toujours mises en commentaire.
 
+Après une comparaison (structures ou résultats), **Exporter** propose Excel, CSV et un rapport HTML
+(à imprimer en PDF depuis le navigateur), plus le script SQL pour les structures.
+
 ![Comparaison](docs/4-comparer.png)

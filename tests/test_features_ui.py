@@ -117,6 +117,17 @@ class Features(unittest.TestCase):
                 page.click("dialog[open] button:text-is('Comparer')")
                 page.wait_for_selector("dialog[open] >> text=Table en trop dans B")
                 self.assertTrue(page.is_visible("dialog[open] >> text=Colonne en trop dans B"))
+                def export(label):
+                    with page.expect_download() as info:
+                        page.click(f"dialog[open] button:text-is('{label}')")
+                    return info.value.suggested_filename, open(info.value.path(), "rb").read()
+
+                name, content = export("CSV")
+                self.assertRegex(name, r"^structures dev - prod \d{4}-\d\d-\d\d\.csv$")
+                self.assertIn("Table en trop dans B", content.decode("utf-8-sig"))
+                self.assertEqual(export("Excel")[1][:2], b"PK")
+                self.assertIn("<h2>Différences : ", export("Rapport HTML")[1].decode())
+                self.assertIn('-- DROP TABLE "extra"', export("Script SQL")[1].decode())
                 page.click("text=Script dans un onglet")
                 self.assertIn('-- DROP TABLE "extra"', page.input_value("#sql"))
 
@@ -127,6 +138,10 @@ class Features(unittest.TestCase):
                 page.click("text=Deux résultats")
                 page.click("dialog[open] button:text-is('Comparer')")
                 page.wait_for_selector("dialog[open] >> text=Lignes seulement dans A : 1")
+                self.assertIn("Seulement dans A (dev)", export("CSV")[1].decode("utf-8-sig"))
+                self.assertIn("Requête : SELECT id, total FROM commandes", export("Rapport HTML")[1].decode())
+                self.assertEqual(export("Excel")[1][:2], b"PK")
+                self.assertFalse(page.is_visible("dialog[open] button:text-is('Script SQL')"))
                 close()
 
                 page.click("#tools")
