@@ -22,7 +22,7 @@ async function dashboard() {
   d.style.width = 'auto';
   const timer = setInterval(() => { if (!d.isConnected) return clearInterval(timer); if (auto.checked) load().catch(() => auto.checked = false); }, 5000);
 }
-addTool('Performance', guard(dashboard));
+addTool('Performance', guard(dashboard), [...SQL_ENGINES, 'redis', 'mongodb', 'opensearch', 'elasticsearch']);
 
 /* Diagnostic : connexions, problèmes, suggestions */
 async function diagnostic() {
@@ -47,7 +47,7 @@ async function diagnostic() {
     el('p', {className:'actions'}, el('button', {textContent:'Actualiser', onclick:guard(load)}), closeButton()));
   d.style.width = 'auto';
 }
-addTool('Diagnostic', guard(diagnostic));
+addTool('Diagnostic', guard(diagnostic), SQL_ENGINES);
 
 /* 13. Redis et MongoDB : mêmes écrans, commandes propres à chaque moteur */
 const sqlOpen = openTable, sqlRisk = risk, sqlContext = context, baseFields = fields;
@@ -84,6 +84,9 @@ fields = function () {
   const kind = form.kind.value;
   $('#dblabel').textContent = kind === 'sqlite' ? 'Fichier' : kind === 'redis' ? 'N° de base' : SEARCH.includes(kind) ? 'Filtre d’index' : 'Base';
   $$('.search').forEach(e => e.hidden = !SEARCH.includes(kind));
+  const ssh = form.querySelector('details.net');
+  ssh.hidden = kind === 'sqlite' || NOT_SQL.includes(kind);
+  if (ssh.hidden) form.elements.ssh_host.value = '';  // sinon refus pour un champ invisible
   form.database.placeholder = SEARCH.includes(kind) ? 'facultatif, ex. : logs-*' : '';
 };
 form.kind.onchange = fields;

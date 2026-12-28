@@ -574,6 +574,7 @@ async function openDialog(id) {
   $('#dlgtitle').textContent = old ? 'Modifier la connexion' : 'Nouvelle connexion';
   $('#submit').textContent = old ? 'Appliquer' : 'Se connecter';
   $('#saved').closest('label').hidden = $('#forget').hidden = !!old; $('#edithint').hidden = !old;
+  const demoButton = $('#form h3 + p'); if (demoButton) demoButton.hidden = !!old;
   form.password.placeholder = old && old.cfg.kind !== 'sqlite' ? 'vide = inchangé (même serveur et utilisateur)' : '';
   if (old) prefill(old.cfg);
   $('#ferr').textContent = '';

@@ -101,7 +101,8 @@ class Features(unittest.TestCase):
                 page.click("[data-view=tables]")
 
                 # documentation
-                page.click("text=Documentation")
+                page.click("#tools")
+                page.click("#toolmenu >> text=Documentation")
                 page.locator("dialog[open] input").first.fill("Les acheteurs")
                 page.click("dialog[open] >> text=Enregistrer")
                 close()
@@ -110,7 +111,8 @@ class Features(unittest.TestCase):
                 # comparaisons et copie
                 connect("prod", other, "prod")
                 page.select_option("#conns", label="dev")
-                page.click("button:text-is('Comparer')")
+                page.click("#tools")
+                page.click("#toolmenu button:text-is('Comparer')")
                 page.click("text=Deux structures")
                 page.click("dialog[open] button:text-is('Comparer')")
                 page.wait_for_selector("dialog[open] >> text=Table en trop dans B")
@@ -120,13 +122,15 @@ class Features(unittest.TestCase):
 
                 page.select_option("#conns", label="dev")
                 page.fill("#sql", "SELECT id, total FROM commandes")
-                page.click("button:text-is('Comparer')")
+                page.click("#tools")
+                page.click("#toolmenu button:text-is('Comparer')")
                 page.click("text=Deux résultats")
                 page.click("dialog[open] button:text-is('Comparer')")
                 page.wait_for_selector("dialog[open] >> text=Lignes seulement dans A : 1")
                 close()
 
-                page.click("button:text-is('Comparer')")
+                page.click("#tools")
+                page.click("#toolmenu button:text-is('Comparer')")
                 page.click("text=Copier une table")
                 page.locator("dialog[open] label", has_text="Nom à l’arrivée").locator("input").fill("copie")
                 page.click("dialog[open] button:text-is('Copier')")

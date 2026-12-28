@@ -14,6 +14,8 @@ Tant que le mode est désactivé, rien n'est envoyé à un service d'IA.
 
 Client local pour SQLite, PostgreSQL, MySQL/MariaDB, Redis, MongoDB et Redshift.
 
+Débutez avec le [guide illustré](GUIDE.md) : des bases d'exemple sont incluses.
+
 ## Lancer
 Python 3.9 ou plus récent. Dans ce dossier :
 
@@ -68,7 +70,7 @@ Une clé composée de plusieurs colonnes n'est suivie que sur la colonne cliqué
 - Favoris : « Dossier/Nom » les range ; export et import dans l'onglet Favoris.
 
 ## Comparer, copier, documenter
-- « Comparer » : deux structures (avec script à relire), deux résultats de SELECT, ou copie d'une table.
+- Outils > « Comparer » : deux structures, index et clés étrangères compris (avec script à relire), deux résultats de SELECT, ou copie d'une table.
 - « Documentation » : décrivez tables et colonnes, exportez en Markdown. Ces descriptions sont transmises
   à l'IA quand le mode IA est activé.
 

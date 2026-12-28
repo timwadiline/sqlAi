@@ -1,10 +1,23 @@
 /* Lot 2 : diagramme, EXPLAIN visuel, sauvegarde, concepteur */
 const need = () => { if (!current()) { openDialog(); return null; } return $('#conns').value; };
-const toolRow = el('div', {className:'row', style:'flex-wrap:wrap'});
-$('#filter').before(toolRow);
-function addTool(label, action) {
-  toolRow.append(el('button', {textContent:label, onclick:action}));
-  (window.extraCommands ||= []).push([label, action]);
+const SQL_ENGINES = ['sqlite', 'postgresql', 'mysql'];
+const toolMenu = el('div', {id:'toolmenu', hidden:true});
+const toolButton = el('button', {id:'tools', textContent:'🛠 Outils ▾', style:'width:100%'});
+const toolBox = el('div', {style:'position:relative'}, toolButton, toolMenu);
+$('#filter').before(toolBox);
+document.head.append(el('style', {textContent:'#toolmenu{position:absolute;left:0;right:0;top:100%;z-index:6;display:flex;flex-direction:column;background:var(--bg);border:1px solid var(--line);border-radius:8px;padding:4px;box-shadow:0 8px 24px #0003}#toolmenu button{border:0;text-align:left}'}));
+const supports = kinds => !kinds || !current() || kinds.includes(current().cfg.kind);
+toolButton.onclick = () => {
+  for (const b of toolMenu.children) b.hidden = !supports(b.kinds);
+  toolMenu.hidden = !toolMenu.hidden;
+};
+document.addEventListener('click', e => { if (!toolBox.contains(e.target)) toolMenu.hidden = true; });
+document.addEventListener('keydown', e => { if (e.key === 'Escape') toolMenu.hidden = true; });
+function addTool(label, action, kinds) {
+  const button = el('button', {textContent:label, onclick:() => { toolMenu.hidden = true; action(); }});
+  button.kinds = kinds;
+  toolMenu.append(button);
+  (window.extraCommands ||= []).push([label, action, undefined, kinds]);
 }
 
 /* 6. Diagramme des relations */
@@ -166,7 +179,7 @@ async function diagram() {
   box.onpointercancel = () => start = null;
   build(); fit();
 }
-addTool('Relations', guard(diagram));
+addTool('Relations', guard(diagram), SQL_ENGINES);
 document.head.append(el('style', {textContent:'dialog.erdialog[open]{display:flex;flex-direction:column;gap:6px;width:85vw;height:82vh;max-width:100vw;max-height:100vh;min-width:min(420px,100vw);min-height:300px;resize:both;overflow:hidden}dialog.erdialog.full{width:100vw!important;height:100vh!important;border-radius:0}.erdialog h3{margin:0}.erdialog .bar{border:0;padding:0}.erdialog label.check{display:flex;margin:0}#er{flex:1;min-height:0;overflow:auto;border:1px solid var(--line);border-radius:8px;cursor:grab;touch-action:none;user-select:none}#er svg{display:block}'}));
 
 /* 7. EXPLAIN visuel et comparaison */
@@ -203,7 +216,7 @@ function backups() {
       const r = await api('restore', {id, content}); info.textContent = '✓ Restauré. Copie de l’état précédent :\n' + r.safety; loadSchema(id);
     })}), info, el('p', {className:'actions'}, closeButton()));
 }
-addTool('Sauvegarde', backups);
+addTool('Sauvegarde', backups, SQL_ENGINES);
 
 /* 10. Concepteur de tables et d'index : génère le SQL, à relire puis exécuter */
 function designer() {
@@ -252,4 +265,4 @@ function designer() {
     d.close(); addTab(sql, 'Concepteur'); say('Relisez le SQL puis exécutez-le');
   }})));
 }
-addTool('Concepteur', designer);
+addTool('Concepteur', designer, SQL_ENGINES);

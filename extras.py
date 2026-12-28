@@ -5,6 +5,7 @@ import json
 import os
 import re
 import secrets
+import sqlite3
 import threading
 import time
 import urllib.request
@@ -238,7 +239,8 @@ def copy_table(source, data):
         hold = "?" if destination.kind == "sqlite" else "%s"
         prefix = "" if destination.kind == "sqlite" else raw(destination, default_schema) + "."
         sql = (f"INSERT INTO {prefix}{raw(destination, name)} ({', '.join(raw(destination, c) for c in columns)}) "
-               f"VALUES ({', '.join([hold] * len(columns))})")
+               + ("OVERRIDING SYSTEM VALUE " if destination.kind == "postgresql" else "")  # colonnes « identité »
+               + f"VALUES ({', '.join([hold] * len(columns))})")
         with features.atomic(destination) as cur:
             if values:
                 cur.executemany(sql, values)
@@ -246,7 +248,26 @@ def copy_table(source, data):
         if created:  # ne pas laisser une table vide derrière un échec
             destination.run(f"DROP TABLE {full}", 0, 30)
         raise
-    return {"count": len(values)}
+    warning = ""
+    if destination.kind == "postgresql" and not created:
+        try:
+            advance_sequences(destination, default_schema, name, columns)
+        except Exception as error:  # la copie est faite : signaler seulement
+            warning = f"Compteur d'identifiants non avancé : {str(error).splitlines()[0]}"
+    return {"count": len(values), "warning": warning}
+
+
+def advance_sequences(session, schema, table, columns):
+    """Les identifiants copiés ne font pas avancer les séquences : le prochain ajout entrerait en collision."""
+    literal = lambda text: "'" + text.replace("'", "''") + "'"
+    full = raw(session, schema, False) + "." + raw(session, table, False)
+    for column in columns:
+        found = session.run(f"SELECT pg_get_serial_sequence({literal(full)}, {literal(column)})", 0, 30)
+        sequence = found["results"][0]["rows"][0][0]
+        if sequence:
+            top = raw(session, column, False)
+            session.run(f"SELECT setval({literal(sequence)}, m) FROM (SELECT max({top}) AS m FROM {full}) x "
+                        f"WHERE m > coalesce(pg_sequence_last_value({literal(sequence)}), 0)", 0, 30)
 
 
 def default_schema_of(session):
@@ -257,6 +278,190 @@ def default_schema_of(session):
     if not value:
         raise ValueError("Indiquez une base dans la connexion d'arrivée.")
     return value
+
+
+# --- Index et clés étrangères, pour la comparaison de structures ---
+def structure(session, data):
+    sql_session(session)
+    query = lambda sql: session.run(sql, 0, 60)["results"][0]["rows"]
+    q = lambda name: raw(session, name, False)
+    listed = lambda names: ", ".join(q(n) for n in names)
+    indexes, keys = {}, {}
+    # MySQL voit toutes les bases du serveur : ne comparer que celle de la connexion.
+    database = query("SELECT database()")[0][0] if session.kind == "mysql" else None
+
+    def index(schema, table, name, unique):
+        return indexes.setdefault((schema, table, name), {
+            "schema": schema, "table": table, "name": name, "unique": bool(unique), "columns": [], "parts": []})
+
+    def foreign(schema, table, name, ref_schema, ref_table, on_delete, on_update):
+        rule = lambda value: "NO ACTION" if value in (None, "RESTRICT", "a", "r") else {
+            "c": "CASCADE", "n": "SET NULL", "d": "SET DEFAULT"}.get(value, value)
+        return keys.setdefault((schema, table, name), {
+            "schema": schema, "table": table, "name": name, "ref_schema": ref_schema, "ref_table": ref_table,
+            "on_delete": rule(on_delete), "on_update": rule(on_update), "columns": [], "ref_columns": []})
+
+    if session.kind == "sqlite":
+        for table, name, unique, origin, column, desc, sql in query(
+                """SELECT m.name, l.name, l."unique", l.origin, x.name, x."desc", s.sql
+                   FROM sqlite_master m JOIN pragma_index_list(m.name) l JOIN pragma_index_xinfo(l.name) x
+                   LEFT JOIN sqlite_master s ON s.type='index' AND s.name=l.name
+                   WHERE m.type='table' AND m.name NOT LIKE 'sqlite_%' AND l.origin<>'pk' AND x.key=1
+                   ORDER BY m.name, l.name, x.seqno"""):
+            item = index("main", table, name, unique)
+            item["columns"].append(column or "(expression)")
+            item["parts"].append((column or "(expression)") + (" DESC" if desc else ""))
+            item["sql"] = sql
+        for table, number, column, ref_table, ref_column, on_update, on_delete in query(
+                """SELECT m.name, f.id, f."from", f."table", f."to", f.on_update, f.on_delete
+                   FROM sqlite_master m JOIN pragma_foreign_key_list(m.name) f
+                   WHERE m.type='table' ORDER BY m.name, f.id, f.seq"""):
+            item = foreign("main", table, number, "main", ref_table, on_delete, on_update)
+            item["columns"].append(column)
+            if ref_column:
+                item["ref_columns"].append(ref_column)
+    elif session.kind == "postgresql":
+        for schema, table, name, unique, definition, column in query(
+                """SELECT n.nspname, t.relname, c.relname, i.indisunique, pg_get_indexdef(i.indexrelid),
+                          pg_get_indexdef(i.indexrelid, k, true)
+                   FROM pg_index i JOIN pg_class c ON c.oid=i.indexrelid JOIN pg_class t ON t.oid=i.indrelid
+                   JOIN pg_namespace n ON n.oid=t.relnamespace CROSS JOIN LATERAL generate_series(1, i.indnkeyatts) k
+                   WHERE NOT i.indisprimary AND i.indisvalid AND n.nspname NOT IN ('pg_catalog','information_schema')
+                     AND n.nspname NOT LIKE 'pg_toast%' ORDER BY 1, 2, 3, k"""):
+            item = index(schema, table, name, unique)
+            item["columns"].append(column)
+            item["sql"] = definition
+        for schema, table, name, ref_schema, ref_table, on_delete, on_update, column, ref_column in query(
+                """SELECT n.nspname, c.relname, k.conname, fn.nspname, f.relname, k.confdeltype::text,
+                          k.confupdtype::text, a.attname, fa.attname
+                   FROM pg_constraint k JOIN pg_class c ON c.oid=k.conrelid JOIN pg_namespace n ON n.oid=c.relnamespace
+                   JOIN pg_class f ON f.oid=k.confrelid JOIN pg_namespace fn ON fn.oid=f.relnamespace
+                   CROSS JOIN LATERAL generate_subscripts(k.conkey, 1) i
+                   JOIN pg_attribute a ON a.attrelid=c.oid AND a.attnum=k.conkey[i]
+                   JOIN pg_attribute fa ON fa.attrelid=f.oid AND fa.attnum=k.confkey[i]
+                   WHERE k.contype='f' ORDER BY 1, 2, 3, i"""):
+            item = foreign(schema, table, name, ref_schema, ref_table, on_delete, on_update)
+            item["columns"].append(column)
+            item["ref_columns"].append(ref_column)
+    else:
+        for schema, table, name, not_unique, column, part, method in query(
+                """SELECT table_schema, table_name, index_name, non_unique, column_name, sub_part, index_type
+                   FROM information_schema.statistics WHERE index_name<>'PRIMARY'
+                     AND table_schema NOT IN ('mysql','information_schema','performance_schema','sys')
+                     AND table_schema=coalesce(database(), table_schema)
+                   ORDER BY table_schema, table_name, index_name, seq_in_index"""):
+            item = index(schema, table, name, not int(not_unique))
+            item["columns"].append(column or "(expression)")
+            item["parts"].append((column, part))
+            item["method"] = method
+        for schema, table, name, ref_schema, ref_table, on_delete, on_update, column, ref_column in query(
+                """SELECT k.table_schema, k.table_name, k.constraint_name, k.referenced_table_schema,
+                          k.referenced_table_name, r.delete_rule, r.update_rule, k.column_name, k.referenced_column_name
+                   FROM information_schema.key_column_usage k JOIN information_schema.referential_constraints r
+                     ON r.constraint_schema=k.constraint_schema AND r.constraint_name=k.constraint_name
+                        AND r.table_name=k.table_name
+                   WHERE k.referenced_table_name IS NOT NULL AND k.table_schema=coalesce(database(), k.table_schema)
+                   ORDER BY 1, 2, 3, k.ordinal_position"""):
+            item = foreign(schema, table, name, ref_schema, ref_table, on_delete, on_update)
+            item["columns"].append(column)
+            item["ref_columns"].append(ref_column)
+
+    for item in indexes.values():
+        unique = "UNIQUE " if item["unique"] else ""
+        sql, parts = item.pop("sql", None), item.pop("parts")
+        if session.kind == "postgresql":
+            item["signature"] = sql.split(" USING ", 1)[-1]  # méthode, colonnes, condition
+            item["create"] = sql + ";"
+            item["drop"] = f"DROP INDEX {q(item['schema'])}.{q(item['name'])};"
+        elif session.kind == "sqlite":
+            where = re.search(r"\)\s*(WHERE\s.+)$", sql or "", re.I | re.S)
+            item["signature"] = ",".join(parts) + (" " + " ".join(where[1].split()) if where else "")
+            name = item["name"]
+            if not sql:  # contrainte UNIQUE de la table : l'index automatique ne se recrée pas sous ce nom
+                name = "ux_" + "_".join([item["table"], *item["columns"]])
+            item["create"] = (sql + ";" if sql else
+                              f"CREATE {unique}INDEX {q(name)} ON {q(item['table'])} ({listed(item['columns'])});")
+            item["drop"] = f"DROP INDEX {q(item['name'])};"
+        else:
+            method = item.pop("method")
+            item["signature"] = method + ":" + ",".join(f"{c}({p or ''})" for c, p in parts)
+            kind = method + " " if method in ("FULLTEXT", "SPATIAL") else unique
+            if any(c is None for c, _ in parts):
+                item["create"] = f"-- Index sur expression « {item['name']} » : à recréer à la main."
+            else:
+                columns = ", ".join(q(c) + (f"({p})" if p and method != "SPATIAL" else "") for c, p in parts)
+                item["create"] = f"CREATE {kind}INDEX {q(item['name'])} ON {q(item['table'])} ({columns});"
+            item["drop"] = f"DROP INDEX {q(item['name'])} ON {q(item['table'])};"
+
+    for item in keys.values():
+        if session.kind == "sqlite":
+            item["name"] = ""
+        target = q(item["ref_table"])
+        if session.kind == "postgresql" or (session.kind == "mysql" and item["ref_schema"] != item["schema"]):
+            target = q(item["ref_schema"]) + "." + target
+        clause = f"FOREIGN KEY ({listed(item['columns'])}) REFERENCES {target}"
+        if item["ref_columns"]:
+            clause += f" ({listed(item['ref_columns'])})"
+        for event in ("delete", "update"):
+            if item["on_" + event] != "NO ACTION":
+                clause += f" ON {event.upper()} {item['on_' + event]}"
+        item["clause"] = clause
+        if session.kind == "sqlite":
+            note = f"-- SQLite : ajouter ou retirer une clé étrangère demande de reconstruire la table {item['table']}."
+            item["create"], item["drop"] = f"{note}\n-- {clause}", note
+        else:
+            table = (q(item["schema"]) + "." if session.kind == "postgresql" else "") + q(item["table"])
+            item["create"] = f"ALTER TABLE {table} ADD CONSTRAINT {q(item['name'])} {clause};"
+            verb = "FOREIGN KEY" if session.kind == "mysql" else "CONSTRAINT"
+            item["drop"] = f"ALTER TABLE {table} DROP {verb} {q(item['name'])};"
+    return {"indexes": list(indexes.values()), "foreign_keys": list(keys.values()), "database": database}
+
+
+# --- Bases d'exemple, pour découvrir l'application et la comparaison ---
+DEMO = """
+CREATE TABLE clients(id INTEGER PRIMARY KEY, nom TEXT, ville TEXT, email TEXT);
+CREATE TABLE produits(id INTEGER PRIMARY KEY, libelle TEXT, prix NUMERIC);
+CREATE TABLE commandes(id INTEGER PRIMARY KEY, client_id INTEGER REFERENCES clients(id), jour TEXT);
+CREATE TABLE lignes(id INTEGER PRIMARY KEY, commande_id INTEGER REFERENCES commandes(id) ON DELETE CASCADE,
+                    produit_id INTEGER REFERENCES produits(id), quantite INTEGER);
+CREATE INDEX ix_clients_ville ON clients(ville);
+CREATE UNIQUE INDEX ux_clients_email ON clients(email);
+CREATE INDEX ix_commandes_client ON commandes(client_id);
+CREATE INDEX ix_lignes_commande ON lignes(commande_id);
+INSERT INTO clients VALUES(1,'Alice','Lyon','alice@exemple.fr'),(2,'Bruno','Paris','bruno@exemple.fr'),
+  (3,'Chloé','Lille','chloe@exemple.fr'),(4,'David','Lyon','david@exemple.fr');
+INSERT INTO produits VALUES(1,'Clavier',49.9),(2,'Écran',189),(3,'Souris',19.5),(4,'Casque',79);
+INSERT INTO commandes VALUES(1,1,'2026-11-03'),(2,2,'2026-11-18'),(3,1,'2026-12-02'),(4,3,'2026-12-15');
+INSERT INTO lignes VALUES(1,1,1,1),(2,1,3,2),(3,2,2,1),(4,3,4,1),(5,4,2,2),(6,4,3,1);
+"""
+# La base « test » est volontairement en retard : une colonne, des index et une ligne manquent.
+DEMO_TEST = """
+DROP INDEX ix_clients_ville;
+DROP INDEX ix_lignes_commande;
+DROP INDEX ux_clients_email;
+ALTER TABLE clients DROP COLUMN email;
+DELETE FROM lignes WHERE id = 6;
+"""
+
+
+def demo(data):
+    folder = Path.home() / "sqlai-demo"
+    folder.mkdir(exist_ok=True)
+    paths = {}
+    for name, script in (("demo", DEMO), ("demo-test", DEMO + DEMO_TEST)):
+        path = folder / f"{name}.db"
+        if not path.exists():  # ne jamais écraser ce que l'utilisateur a modifié
+            temporary = folder / f"{name}.tmp"
+            temporary.unlink(missing_ok=True)
+            db = sqlite3.connect(temporary)
+            try:
+                db.executescript(script)
+                db.commit()
+            finally:
+                db.close()
+            os.replace(temporary, path)
+        paths[name] = str(path)
+    return paths
 
 
 # --- Écritures vérifiées : exécuter, montrer le nombre de lignes, puis valider ou annuler ---
@@ -376,5 +581,6 @@ def ollama(data):
     return {"models": models}
 
 
-GLOBAL = {"data_load": data_load, "data_save": data_save, "ai_ollama": ollama}
-SESSION = {"copy_table": copy_table, "safe_begin": safe_begin, "safe_end": safe_end}
+GLOBAL = {"data_load": data_load, "data_save": data_save, "ai_ollama": ollama, "demo": demo}
+SESSION = {"copy_table": copy_table, "safe_begin": safe_begin, "safe_end": safe_end,
+           "structure": structure}

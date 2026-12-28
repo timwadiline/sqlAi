@@ -108,7 +108,7 @@ const commands = () => [
   ['Exécuter la requête', () => run(), 'Ctrl+Entrée'], ['Nouvel onglet', () => addTab(), 'Alt+T'], ['Fermer l’onglet', closeTab, 'Alt+W'],
   ['Formater le SQL', () => $('#format').click()], ['Explain', () => $('#explain').click()], ['Ajouter aux favoris', star],
   ['Nouvelle connexion', openDialog], ['Actualiser le schéma', () => $('#refresh').click()], ['Changer de thème', () => $('#theme').click()],
-  ...(window.extraCommands || []),
+  ...(window.extraCommands || []).filter(c => !c[3] || !current() || c[3].includes(current().cfg.kind)),
   ...(current()?.schema || []).map(t => ['Ouvrir la table ' + t.name, () => openTable(t)]),
   ...read('favorites', []).map(f => ['Favori : ' + f.name, () => addTab(f.sql, f.name)])];
 function closeTab() { if (tabs.length > 1) { tabs.splice(active, 1); select(Math.min(active, tabs.length - 1)); persist(); } }

@@ -8,21 +8,56 @@ function needTwo() {
 }
 
 /* Comparer deux structures et préparer le script */
-function diffSchemas(a, b, kind, bKind) {
+function diffSchemas(a, b, kind, bKind, sa = {indexes:[], foreign_keys:[]}, sb = {indexes:[], foreign_keys:[]}) {
   // MySQL : le « schéma » est le nom de la base, qui diffère souvent d'un environnement à l'autre.
   const single = s => new Set(s.map(t => t.schema)).size <= 1;
-  const byName = kind === 'mysql' && single(a) && single(b);
+  const byName = kind === 'mysql' && single(a) && single(b), same = kind === bKind;
   const key = t => (byName ? '' : t.schema + '.') + t.name;
   const tables = s => new Map(s.filter(t => t.type === 'table').map(t => [key(t), t]));
-  const left = tables(a), right = tables(b), lines = [], script = [];
+  const left = tables(a), right = tables(b), lines = [], script = [], indexScript = [], linkScript = [];
   const full = t => (bKind === 'postgresql' ? quote(bKind, t.schema) + '.' : '') + quote(bKind, t.name);
-  const q = n => quote(bKind, n);
+  const q = n => quote(bKind, n), comment = sql => sql.split('\n').map(l => l.startsWith('--') ? l : '-- ' + l).join('\n');
+  const of = (items, t) => items.filter(x => x.table === t.name && x.schema === t.schema);
+  // Entre moteurs différents, les définitions ne se comparent pas : on s'en tient aux colonnes.
+  const indexShape = i => `${i.unique}|${same ? i.signature : i.columns.join(',')}`;
+  const linkShape = f => [f.columns, byName ? '' : f.ref_schema, f.ref_table, f.ref_columns, f.on_delete, f.on_update].join('|');
+  const indexText = i => `${i.unique ? 'unique ' : ''}(${i.columns.join(', ')})`;
+  const linkText = f => `(${f.columns.join(', ')}) → ${f.ref_table}(${f.ref_columns.join(', ')})${f.on_delete !== 'NO ACTION' ? ' ON DELETE ' + f.on_delete : ''}`;
+
+  function objects(label, name, mine, theirs, shape, text, out) {
+    const pool = [...theirs], missing = [];
+    for (const x of mine) {  // à forme égale, le nom peut différer d'une base à l'autre
+      let at = pool.findIndex(y => shape(y) === shape(x) && y.name === x.name);
+      if (at < 0) at = pool.findIndex(y => shape(y) === shape(x));
+      at < 0 ? missing.push(x) : pool.splice(at, 1);
+    }
+    for (const x of missing) {
+      const at = x.name ? pool.findIndex(y => y.name === x.name) : -1;
+      if (at < 0) {
+        lines.push([`${label} absent${label === 'Clé étrangère' ? 'e' : ''} de B`, `${name} · ${x.name || text(x)}`, text(x)]);
+        out.push(x.create);
+      } else {
+        const [y] = pool.splice(at, 1);
+        lines.push([`${label} différent${label === 'Clé étrangère' ? 'e' : ''}`, `${name} · ${x.name}`, `A : ${text(x)} · B : ${text(y)}`]);
+        out.push(`-- ${x.name} existe avec une autre définition : retirez-le avant de le recréer.\n${comment(y.drop)}\n${comment(x.create)}`);
+      }
+    }
+    for (const y of pool) {
+      lines.push([`${label} en trop dans B`, `${name} · ${y.name || text(y)}`, text(y)]);
+      out.push(comment(y.drop));
+    }
+  }
+
   for (const [name, t] of left) {
     const other = right.get(name);
     if (!other) {
       lines.push(['Table absente de B', name, '']);
       const keys = t.columns.filter(c => c.pk).map(c => q(c.name));
-      script.push(`CREATE TABLE ${full(t)} (\n  ${[...t.columns.map(c => `${q(c.name)} ${c.type || ''}`.trim()), ...(keys.length ? [`PRIMARY KEY (${keys.join(', ')})`] : [])].join(',\n  ')}\n);`);
+      // SQLite ne sait pas ajouter un lien après coup : il est écrit dans la création.
+      const inline = bKind === 'sqlite' && same ? of(sa.foreign_keys, t).map(f => f.clause) : [];
+      script.push(`CREATE TABLE ${full(t)} (\n  ${[...t.columns.map(c => `${q(c.name)} ${c.type || ''}`.trim()), ...(keys.length ? [`PRIMARY KEY (${keys.join(', ')})`] : []), ...inline].join(',\n  ')}\n);`);
+      for (const i of of(sa.indexes, t)) { lines.push(['Index absent de B', `${name} · ${i.name}`, indexText(i)]); indexScript.push(i.create); }
+      for (const f of of(sa.foreign_keys, t)) { lines.push(['Clé étrangère absente de B', `${name} · ${f.name || linkText(f)}`, linkText(f)]); if (!inline.length) linkScript.push(f.create); }
       continue;
     }
     const theirs = new Map(other.columns.map(c => [c.name, c])), mine = new Set(t.columns.map(c => c.name));
@@ -41,22 +76,30 @@ function diffSchemas(a, b, kind, bKind) {
       lines.push(['Colonne en trop dans B', `${name}.${d.name}`, d.type]);
       script.push(`-- ALTER TABLE ${full(other)} DROP COLUMN ${q(d.name)};  -- détruit les données`);
     }
+    objects('Index', name, of(sa.indexes, t), of(sb.indexes, other), indexShape, indexText, indexScript);
+    objects('Clé étrangère', name, of(sa.foreign_keys, t), of(sb.foreign_keys, other), linkShape, linkText, linkScript);
   }
   for (const [name, t] of right) if (!left.has(name)) {
     lines.push(['Table en trop dans B', name, '']);
     script.push(`-- DROP TABLE ${full(t)};  -- détruit les données`);
   }
-  return {lines, script:script.join('\n')};
+  // Tables et colonnes d'abord, puis les index, puis les liens qui en ont besoin.
+  return {lines, script:[...script, ...indexScript, ...linkScript].join('\n')};
+}
+// Une requête à la fois par connexion ; les deux bases sont lues en parallèle.
+async function readStructure(id) {
+  const schema = await api('schema', {id}), structure = await api('structure', {id});
+  return [structure.database ? schema.filter(t => t.schema === structure.database) : schema, structure];
 }
 function compareSchemas() {
   const list = needTwo(), first = connectionSelect(list, $('#conns').value), second = connectionSelect(list, list.find(([id]) => id !== first.value)[0]);
   const out = el('div', {style:'max-height:50vh;overflow:auto;margin-top:8px'}), use = el('button', {textContent:'Script dans un onglet', hidden:true});
   const d = modal('Comparer deux structures', el('label', {}, 'A : référence', first), el('label', {}, 'B : à mettre à jour', second),
-    el('small', {textContent:'Compare tables, colonnes, types et clés primaires. Pas les index, liens, valeurs par défaut ni contraintes.'}), out,
+    el('small', {textContent:'Compare tables, colonnes, types, clés primaires, index et clés étrangères. Pas les vues, valeurs par défaut, NOT NULL ni contraintes CHECK.'}), out,
     el('p', {className:'actions'}, closeButton(), use, el('button', {className:'primary', textContent:'Comparer', onclick:guard(async () => {
       if (first.value === second.value) throw new Error('Choisissez deux connexions différentes.');
-      const [a, b] = await Promise.all([api('schema', {id:first.value}), api('schema', {id:second.value})]);
-      const A = conns.get(first.value).cfg, B = conns.get(second.value).cfg, {lines, script} = diffSchemas(a, b, A.kind, B.kind);
+      const [[a, sa], [b, sb]] = await Promise.all([first.value, second.value].map(readStructure));
+      const A = conns.get(first.value).cfg, B = conns.get(second.value).cfg, {lines, script} = diffSchemas(a, b, A.kind, B.kind, sa, sb);
       out.replaceChildren(!lines.length ? el('p', {textContent:'✓ Structures identiques sur les points comparés.'}) : el('table', {},
         el('thead', {}, el('tr', {}, ...['Différence', 'Objet', 'Détail'].map(t => el('th', {textContent:t})))),
         el('tbody', {}, ...lines.map(l => el('tr', {}, ...l.map(v => el('td', {textContent:v, title:v})))))));
@@ -129,7 +172,7 @@ function copyTable() {
     go.disabled = true; info.textContent = 'Copie en cours…';
     try {
       const r = await api('copy_table', {id, schema:t.schema, table:t.name, target:target.value, name:name.value, create:create.checked});
-      info.textContent = `✓ ${r.count} ligne(s) copiée(s).`; loadSchema(target.value);
+      info.textContent = `✓ ${r.count} ligne(s) copiée(s).${r.warning ? '\n' + r.warning : ''}`; loadSchema(target.value);
     } catch (e) { info.textContent = e.message; }
     go.disabled = false;
   }});
@@ -214,10 +257,34 @@ runChecked = async function (id, sql, cfg) {
   return handled;
 };
 
+/* Bases d'exemple : « Démo » et sa version de test, en retard, pour essayer la comparaison */
+const bDemo = el('button', {type:'button', textContent:'Essayer avec des bases d’exemple'});
+$('#form h3').after(el('p', {}, bDemo));
+bDemo.onclick = async () => {
+  bDemo.disabled = true;
+  try {
+    const paths = await api('demo');
+    let first = null;
+    for (const [name, database, env] of [['Démo', paths.demo, 'local'], ['Démo test', paths['demo-test'], 'test']]) {
+      let id = [...conns].find(([, c]) => c.cfg.database === database)?.[0];
+      if (!id) {
+        const cfg = {name, kind:'sqlite', database, env, color:ENV_COLORS[env]};
+        ({id} = await api('connect', cfg));
+        conns.set(id, {cfg}); $('#conns').append(new Option(name, id));
+        await loadSchema(id);
+      }
+      first ||= id;
+    }
+    $('#dlg').close(); $('#conns').value = first; context(); show();
+    say('Deux bases d’exemple ouvertes : essayez Outils > Comparer');
+  } catch (e) { $('#ferr').textContent = e.message; }
+  bDemo.disabled = false;
+};
+
 addTool('Comparer', () => {
   const d = modal('Comparer ou copier', el('p', {className:'row', style:'flex-wrap:wrap'},
     ...[['Deux structures', compareSchemas], ['Deux résultats', compareResults], ['Copier une table', copyTable]].map(([label, fn]) =>
       el('button', {textContent:label, onclick:() => { d.close(); guard(fn)(); }}))), el('p', {className:'actions'}, closeButton()));
 });
-addTool('Documentation', guard(documentation));
+addTool('Documentation', guard(documentation), [...SQL_ENGINES, 'redshift', 'mongodb', 'opensearch', 'elasticsearch']);
 (window.extraCommands ||= []).push(['Comparer deux structures', guard(compareSchemas)], ['Comparer deux résultats', guard(compareResults)], ['Copier une table vers une autre connexion', guard(copyTable)], ['Documentation de la base', guard(documentation)]);

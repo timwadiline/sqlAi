@@ -75,6 +75,17 @@ class Copy(unittest.TestCase):
             extras.copy_table(source, {"schema": "main", "table": "clients", "target": register(source)})
 
 
+class Demo(unittest.TestCase):
+    def test_created_once_and_never_overwritten(self):
+        paths = extras.demo({})
+        s = app.Session({"kind": "sqlite", "database": paths["demo"], "name": "d"})
+        s.run("DELETE FROM lignes")
+        s.close()
+        again = app.Session({"kind": "sqlite", "database": extras.demo({})["demo"], "name": "d"})
+        self.assertEqual(rows(again, "SELECT count(*) FROM lignes"), [[0]])
+        again.close()
+
+
 class SafeWrites(unittest.TestCase):
     def test_commit_and_rollback(self):
         s = session()
@@ -151,6 +162,20 @@ class Servers(unittest.TestCase):
             if target is pg:
                 pg.run("DROP TABLE IF EXISTS from_my")
             self.assertEqual(extras.copy_table(my, data)["count"], 2, target.kind)
+
+    def test_next_insert_after_copy(self):
+        pg = self.pg()
+        pg.run("DROP TABLE IF EXISTS clients, ident; CREATE TABLE clients(id serial PRIMARY KEY, nom text, ville text); "
+               "CREATE TABLE ident(id int GENERATED ALWAYS AS IDENTITY PRIMARY KEY, nom text, ville text)")
+        try:
+            for name in ("clients", "ident"):  # compteur classique, puis colonne « identité »
+                result = extras.copy_table(session(), {"schema": "main", "table": "clients",
+                                                       "target": register(pg), "name": name})
+                self.assertEqual(result, {"count": 2, "warning": ""})
+                pg.run(f"INSERT INTO {name}(nom) VALUES('nouveau')")
+                self.assertEqual(rows(pg, f"SELECT max(id) FROM {name}"), [[3]])
+        finally:
+            pg.run("DROP TABLE clients, ident")
 
     def test_safe_writes(self):
         for s in (self.pg(), self.my()):
