@@ -24,7 +24,7 @@ def main():
     try:
         import webview
         webview.settings["ALLOW_DOWNLOADS"] = True
-        webview.create_window("SQLai", url, width=1280, height=800)
+        webview.create_window("SQLai", url, width=1280, height=800, text_select=True)
         webview.start(private_mode=False)
     except Exception as error:  # pywebview absent ou sans moteur graphique
         print(f"Fenêtre indisponible ({error}). Ouvrez : {url}\nCtrl+C pour quitter.", flush=True)

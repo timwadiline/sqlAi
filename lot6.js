@@ -1,4 +1,11 @@
 /* Lot 6 : comparer deux bases (structures, résultats d'une requête, données) */
+// Lecture seule est cochée par défaut : quand une écriture est refusée, dire comment l'autoriser.
+const showPlain = show;
+show = function () {
+  showPlain();
+  if (current()?.cfg.readonly && /read.?only|lecture seule/i.test(tabs[active].error || ''))
+    $('#out').append(el('div', {className:'msg', textContent:'Cette connexion est en lecture seule. Pour modifier : bouton ✎, décochez « Lecture seule », puis « Appliquer ».'}));
+};
 const SAME_ENGINE_NOTE = 'Entre deux moteurs différents, seuls les tables, colonnes, types, NOT NULL, clés, index et présence des vues sont comparés.';
 const STRUCTURE_NOTE = 'Comparés : tables, colonnes, types, NOT NULL, valeurs par défaut, clés primaires et étrangères, index, contraintes CHECK et vues.';
 const patterns = text => text.split(/[\s,;]+/).filter(Boolean);
@@ -238,7 +245,7 @@ function compareSchemas() {
         columns, rows:lines, sections:[['Différences', columns, lines]], script:script && A.kind === B.kind ? migration : ''});
       use.onclick = () => { d.close(); openScript(second.value, migration, 'Migration'); };
     })})));
-  d.style.width = '720px';
+  sizable(d, 'structures', 720, out);
 }
 function openScript(id, sql, title) {
   $('#conns').value = id; context(); show();
@@ -340,7 +347,7 @@ function compareResults() {
         render();
       } catch (e) { out.textContent = e.message; }
     })})));
-  d.style.width = '720px';
+  sizable(d, 'resultats', 720, out);
 }
 
 /* Comparer les données de toute la base */
@@ -461,5 +468,5 @@ function compareData() {
     el('label', {}, 'Colonnes à ignorer', ignored),
     el('small', {textContent:'Lignes rapprochées par la clé primaire. Jusqu’à 100 000 lignes par table. Rien n’est modifié : le script est seulement proposé.'}),
     progress, out, exports, el('p', {className:'actions'}, closeButton(), use, go));
-  d.style.width = '760px';
+  sizable(d, 'donnees', 760, out);
 }

@@ -41,6 +41,12 @@ vous pouvez aussi ignorer des colonnes (`updated_at`).
 Après une comparaison, **Exporter** propose Excel, CSV, un rapport HTML (à imprimer en PDF depuis le navigateur)
 et le script SQL.
 
+Les fenêtres de comparaison et l'assistant IA s'étirent par leur coin, se déplacent par leur titre, et ⛶ les met en
+plein écran. Le panneau de discussion s'élargit en tirant son bord gauche ; « Copier » reprend un message.
+
+**Lecture seule** est cochée d'office pour une nouvelle connexion. Pour modifier des données ou exécuter un script :
+bouton ✎, décochez la case, puis « Appliquer ».
+
 Limites : entre deux moteurs différents, la structure ne donne pas de script. SQLite ne sait pas changer
 `NOT NULL`, une valeur par défaut, une clé étrangère ou un `CHECK` sans reconstruire la table : le script le signale.
 

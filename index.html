@@ -121,7 +121,7 @@ dialog h3{margin:0 0 12px}dialog label{display:grid;grid-template-columns:110px 
     <label class="search" hidden>Certificat CA <input name="ssl_ca" placeholder="si auto-signé, avec SSL exigé"></label>
     <label class="check file"><input type="checkbox" name="create"> Créer le fichier s'il n'existe pas</label>
     <label class="check net"><input type="checkbox" name="vault"> Mémoriser le mot de passe dans le coffre du système</label>
-    <label class="check"><input type="checkbox" name="readonly"> Lecture seule (garde-fou)</label>
+    <label class="check"><input type="checkbox" name="readonly" checked> Lecture seule (décocher pour modifier les données)</label>
     <label class="check"><input type="checkbox" name="save" checked> Enregistrer (sans le mot de passe)</label>
     <div id="edithint" style="color:var(--dim)" hidden>La connexion sera rouverte : une transaction en cours sera annulée.</div>
     <div id="ferr" class="err" role="status"></div>
@@ -560,6 +560,8 @@ function fields() {
   $('#dblabel').textContent = sqlite ? 'Fichier' : 'Base';
 }
 form.kind.onchange = fields;
+// Créer un fichier demande de pouvoir écrire.
+form.elements.create.onchange = () => { if (form.elements.create.checked) form.elements.readonly.checked = false; };
 // La couleur suit l'environnement tant qu'on n'en a pas choisi une autre.
 let ownColor = false;
 const defaultColor = () => { ownColor = false; form.elements.color.value = ENV_COLORS[form.elements.env.value]; };

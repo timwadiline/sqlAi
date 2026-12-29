@@ -24,19 +24,21 @@ function assistant(task) {
   const out = el('div', {style:'white-space:pre-wrap;max-height:45vh;overflow:auto;margin:8px 0'}), use = el('button', {textContent:'Mettre dans un nouvel onglet', hidden:true});
   const buttons = [['generate', 'Écrire le SQL'], ['explain', 'Expliquer'], ['fix', 'Corriger l’erreur'], ['optimize', 'Optimiser'], ['plan', 'Analyser le plan']].map(([t, label]) =>
     el('button', {textContent:label, className:t === 'generate' ? 'primary' : '', onclick:() => ask(t)}));
+  const copyAnswer = el('button', {textContent:'Copier la réponse', hidden:true});
   async function ask(t) {
-    buttons.forEach(b => b.disabled = true); use.hidden = true; out.textContent = 'Réflexion en cours…';
+    buttons.forEach(b => b.disabled = true); use.hidden = copyAnswer.hidden = true; out.textContent = 'Réflexion en cours…';
     try {
       const r = await api('ai', {id, task:t, question:question.value, sql, error});
-      out.textContent = r.answer; use.hidden = !r.sql;
+      out.textContent = r.answer; use.hidden = !r.sql; copyAnswer.hidden = false;
+      copyAnswer.onclick = () => copy(r.answer);
       use.onclick = () => { d.close(); addTab(r.sql, 'IA'); say('Relisez le SQL avant de l’exécuter'); };
     } catch (e) { out.textContent = e.message; }
     buttons.forEach(b => b.disabled = false);
   }
   const d = modal('✨ Assistant IA', question, el('div', {className:'row', style:'flex-wrap:wrap'}, ...buttons),
     el('small', {textContent:'Envoyé au service IA : structure des tables (sans les lignes), votre demande, le SQL de l’éditeur, l’erreur, vos descriptions (Documentation) et, pour l’analyse, le plan d’exécution. Rien n’est exécuté automatiquement.', style:'color:var(--dim)'}),
-    out, el('p', {className:'actions'}, el('button', {textContent:'Réglages', onclick:guard(aiSettings)}), use, closeButton()));
-  d.style.width = '640px';
+    out, el('p', {className:'actions'}, el('button', {textContent:'Réglages', onclick:guard(aiSettings)}), copyAnswer, use, closeButton()));
+  sizable(d, 'assistant', 640, out);
   if (task) ask(task);
 }
 /* Discussion avec la base : panneau latéral, une conversation par connexion, gardée en mémoire */
@@ -44,14 +46,31 @@ const chats = new Map();
 const chatLog = el('div', {id:'chatlog'}), chatInput = el('textarea', {id:'chatinput', rows:3, placeholder:'Ex. : les ventes par mois. Puis : seulement à Lyon.'});
 const chatSend = el('button', {className:'primary', textContent:'Envoyer'}), chatName = el('b');
 const chatBox = el('div', {id:'chat', hidden:true},
-  el('div', {className:'row'}, chatName, el('button', {className:'flat push', textContent:'Effacer', onclick:() => { chats.delete($('#conns').value); drawChat(); }}), el('button', {className:'flat', textContent:'×', title:'Fermer', onclick:() => chatBox.hidden = true})),
+  el('div', {className:'row'}, chatName, el('button', {className:'flat push', textContent:'Tout copier', onclick:() => {
+      const messages = chats.get($('#conns').value)?.messages || [];
+      if (!messages.length) return say('Rien à copier');
+      copy(messages.map(m => `${m.role === 'user' ? 'Moi' : 'IA'} :\n${m.content}`).join('\n\n'));
+    }}), el('button', {className:'flat', textContent:'⛶', title:'Agrandir ou réduire', onclick:() => chatBox.classList.toggle('full')}), el('button', {className:'flat', textContent:'Effacer', onclick:() => { chats.delete($('#conns').value); drawChat(); }}), el('button', {className:'flat', textContent:'×', title:'Fermer', onclick:() => chatBox.hidden = true})),
   chatLog, chatInput, el('div', {className:'row'}, el('small', {textContent:'Envoyé : structure et messages, sans les lignes.'}), chatSend));
 document.body.append(chatBox);
-document.head.append(el('style', {textContent:'#chat{position:fixed;right:0;top:3px;bottom:26px;width:min(400px,100vw);z-index:4;display:flex;flex-direction:column;gap:8px;padding:10px;background:var(--panel);border-left:1px solid var(--line);box-shadow:-8px 0 24px #0002}#chatlog{flex:1;overflow:auto}#chatlog>div{white-space:pre-wrap;margin:6px 0;padding:8px 10px;border-radius:10px;background:var(--bg);border:1px solid var(--line)}#chatlog>div.me{background:var(--soft);margin-left:40px}#chat small{color:var(--dim);flex:1}.push{margin-left:auto}'}));
+// Le bord gauche se tire pour élargir ou rétrécir le panneau ; la largeur est retenue.
+const chatGrip = el('div', {id:'chatgrip', title:'Tirer pour changer la largeur'});
+chatBox.append(chatGrip);
+const chatWidth = width => chatBox.style.setProperty('--chatw', Math.round(Math.max(280, Math.min(width, innerWidth))) + 'px');
+try { if (+localStorage.getItem('sqlai-chat-width')) chatWidth(+localStorage.getItem('sqlai-chat-width')); } catch { /* largeur par défaut */ }
+chatGrip.onpointerdown = e => {
+  e.preventDefault(); chatGrip.setPointerCapture(e.pointerId); chatBox.classList.remove('full');
+  chatGrip.onpointermove = m => chatWidth(innerWidth - m.clientX);
+  chatGrip.onpointerup = chatGrip.onpointercancel = () => {
+    chatGrip.onpointermove = null;
+    try { localStorage.setItem('sqlai-chat-width', chatBox.offsetWidth); } catch { /* sans effet */ }
+  };
+};
+document.head.append(el('style', {textContent:'#chat{position:fixed;right:0;top:3px;bottom:26px;width:min(var(--chatw,400px),100vw);z-index:4;display:flex;flex-direction:column;gap:8px;padding:10px;background:var(--panel);border-left:1px solid var(--line);box-shadow:-8px 0 24px #0002}#chatlog{flex:1;overflow:auto}#chatlog>div{white-space:pre-wrap;margin:6px 0;padding:8px 10px;border-radius:10px;background:var(--bg);border:1px solid var(--line)}#chatlog>div.me{background:var(--soft);margin-left:40px}#chat small{color:var(--dim);flex:1}#chat.full{width:100vw}#chatgrip{position:absolute;left:0;top:0;bottom:0;width:7px;cursor:col-resize;touch-action:none}#chatgrip:hover{background:var(--accent)}#chatlog{user-select:text}#chatlog .copy{display:block;margin-left:auto;font-size:11px;padding:1px 8px}.push{margin-left:auto}'}));
 function drawChat() {
   const id = $('#conns').value, c = chats.get(id);
   chatName.textContent = 'Discussion' + (current() ? ' : ' + current().cfg.name : '');
-  chatLog.replaceChildren(...(c?.messages || []).map(m => el('div', {className:m.role === 'user' ? 'me' : ''}, m.content,
+  chatLog.replaceChildren(...(c?.messages || []).map(m => el('div', {className:m.role === 'user' ? 'me' : ''}, m.content, el('button', {className:'flat copy', textContent:'Copier', onclick:() => copy(m.content)}),
     ...(m.sql ? [el('div', {}, el('button', {textContent:'Ouvrir le SQL dans un onglet', onclick:() => { addTab(m.sql, 'IA'); say('Relisez le SQL avant de l’exécuter'); }}))] : []))),
     ...(c?.busy ? [el('div', {textContent:'Réflexion en cours…'})] : []), ...(c?.error ? [el('div', {className:'err', textContent:c.error})] : []));
   chatSend.disabled = !!c?.busy; chatLog.scrollTop = chatLog.scrollHeight;

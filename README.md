@@ -69,6 +69,10 @@ Une clé composée de plusieurs colonnes n'est suivie que sur la colonne cliqué
 - Résultats : « Filtres » (texte, `=exact`, `!exclu`, `>10`, `NULL`), « Colonnes » pour masquer, bord d'en-tête à glisser.
 - Favoris : « Dossier/Nom » les range ; export et import dans l'onglet Favoris.
 
+## Confort et sécurité
+- « Lecture seule » est cochée d'office ; à décocher pour modifier les données.
+- Fenêtres de comparaison et assistant IA redimensionnables (plein écran ⛶) ; discussion élargissable et copiable.
+
 ## Comparer, copier, documenter
 - Outils > « Comparer » :
   - **deux structures** : tables, colonnes, types, `NOT NULL`, valeurs par défaut, clés, index, contraintes `CHECK`, vues ;

@@ -3,6 +3,36 @@ function modal(title, ...content) {
   const d = el('dialog', {className:'modal'}, el('h3', {textContent:title}), ...content);
   d.onclose = () => d.remove(); document.body.append(d); d.showModal(); return d;
 }
+// Fenêtre qu'on étire par son coin, déplace par son titre et met en plein écran. La taille est retenue.
+function sizable(d, key, width, grow) {
+  const store = 'sqlai-size-' + key;
+  let size = {};
+  try { size = JSON.parse(localStorage.getItem(store)) || {}; } catch { /* taille par défaut */ }
+  d.classList.add('sizable'); grow.classList.add('grow');
+  d.style.width = (size.w || width) + 'px';
+  d.style.height = size.h ? size.h + 'px' : '85vh';
+  const place = (x, y) => {  // toujours au moins le titre à l'écran
+    d.style.left = Math.max(0, Math.min(x, innerWidth - 80)) + 'px';
+    d.style.top = Math.max(0, Math.min(y, innerHeight - 50)) + 'px';
+  };
+  const {left, top} = d.getBoundingClientRect();
+  d.style.margin = '0'; place(left, top);  // position fixe : le coin suit la souris
+  const title = d.querySelector('h3'), full = () => d.classList.toggle('full');
+  title.append(el('button', {type:'button', className:'flat push', textContent:'⛶', title:'Plein écran (ou double-clic sur le titre)', onclick:full}));
+  title.ondblclick = e => { if (e.target === title) full(); };
+  title.onpointerdown = e => {
+    if (e.target !== title || d.classList.contains('full')) return;
+    const x = e.clientX - d.offsetLeft, y = e.clientY - d.offsetTop;
+    title.setPointerCapture(e.pointerId);
+    title.onpointermove = m => place(m.clientX - x, m.clientY - y);
+    title.onpointerup = title.onpointercancel = () => title.onpointermove = null;
+  };
+  new ResizeObserver(() => {
+    if (!d.open || d.classList.contains('full')) return;
+    try { localStorage.setItem(store, JSON.stringify({w:d.offsetWidth, h:d.offsetHeight})); } catch { /* sans effet */ }
+  }).observe(d);
+}
+document.head.append(el('style', {textContent:'dialog.sizable[open]{display:flex;flex-direction:column;position:fixed;resize:both;overflow:auto;max-width:100vw;max-height:100vh;min-width:min(420px,100vw);min-height:280px}.sizable>*{flex:none}.sizable>.grow{flex:1 1 0;min-height:140px;max-height:none!important;overflow:auto}.sizable h3{display:flex;align-items:center;cursor:move;user-select:none}.sizable.full{left:0!important;top:0!important;width:100vw!important;height:100vh!important;border-radius:0}'}));
 const closeButton = () => el('button', {type:'button', textContent:'Fermer', onclick:e => e.target.closest('dialog').close()});
 function toolbar(...items) { $('#rset').parentNode.querySelector('.push').before(...items); }
 function pickFile(accept, done) {

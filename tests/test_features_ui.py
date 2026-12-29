@@ -36,6 +36,7 @@ class Features(unittest.TestCase):
                     page.fill("#form [name=database]", str(path))
                     page.select_option("#form [name=env]", env)
                     page.uncheck("#form [name=save]")
+                    page.uncheck("#form [name=readonly]")  # ce scénario écrit dans la base
                     page.click("#submit")
                     page.wait_for_selector("#dlg", state="hidden")
                     page.wait_for_selector("#side details")
@@ -289,6 +290,107 @@ class Features(unittest.TestCase):
                 page.click("dialog[open] button:text-is('Comparer')")
                 page.wait_for_selector("dialog[open] >> text=Table en trop dans B")
                 page.screenshot(path=str(HOME / "structures.png"))
+                self.assertEqual(errors, [])
+                browser.close()
+        finally:
+            server.shutdown()
+            server.server_close()
+            app.SESSIONS.clear()
+
+    def test_readonly_and_windows(self):
+        """Lecture seule d'office, fenêtres qu'on agrandit, discussion élargie et copiable."""
+        server = serve(app.Handler)
+        try:
+            with sync_playwright() as pw:
+                browser = pw.chromium.launch()
+                context = browser.new_context(viewport={"width": 1280, "height": 800},
+                                              permissions=["clipboard-read", "clipboard-write"])
+                page = context.new_page()
+                errors = []
+                page.on("pageerror", lambda error: errors.append(str(error)))
+                page.goto(f"http://127.0.0.1:{server.server_address[1]}/#{app.TOKEN}")
+                page.wait_for_selector("#dlg[open]")
+                readonly = page.locator("#form [name=readonly]")
+                self.assertTrue(readonly.is_checked())
+                page.check("#form [name=create]")  # une base à créer doit pouvoir être écrite
+                self.assertFalse(readonly.is_checked())
+                page.uncheck("#form [name=create]")
+                page.check("#form [name=readonly]")
+                page.fill("#form [name=name]", "a")
+                page.fill("#form [name=database]", str(database()))
+                page.uncheck("#form [name=save]")
+                page.click("#submit")
+                page.wait_for_selector("#dlg", state="hidden")
+                page.wait_for_selector("#side details")
+                page.fill("#sql", "UPDATE clients SET ville='x' WHERE id=1")
+                page.click("#run")
+                if page.locator("dialog.ask[open]").count():
+                    page.click("dialog.ask button:text-is('OK')")
+                page.wait_for_selector("#out >> text=Cette connexion est en lecture seule")
+
+                page.click("#new")
+                self.assertTrue(readonly.is_checked())
+                page.fill("#form [name=name]", "b")
+                page.fill("#form [name=database]", str(database()))
+                page.uncheck("#form [name=save]")
+                page.click("#submit")
+                page.wait_for_selector("#dlg", state="hidden")
+
+                def box(selector):
+                    return page.locator(selector).bounding_box()
+
+                page.click("#tools")
+                page.click("#toolmenu button:text-is('Comparer')")
+                page.click("dialog[open] button:text-is('Deux structures')")
+                dialog = "dialog.sizable[open]"
+                before = box(dialog)
+                # tirer le coin : la fenêtre suit la souris
+                page.mouse.move(before["x"] + before["width"] - 4, before["y"] + before["height"] - 4)
+                page.mouse.down()
+                page.mouse.move(before["x"] + before["width"] + 150, before["y"] + before["height"] - 154, steps=5)
+                page.mouse.up()
+                after = box(dialog)
+                self.assertAlmostEqual(after["width"] - before["width"], 154, delta=8)
+                self.assertAlmostEqual(before["height"] - after["height"], 150, delta=8)
+                page.click("dialog[open] button[title^='Plein écran']")
+                self.assertEqual((box(dialog)["width"], box(dialog)["height"]), (1280, 800))
+                page.click("dialog[open] button[title^='Plein écran']")
+                self.assertAlmostEqual(box(dialog)["width"], after["width"], delta=2)
+                # déplacer par le titre
+                title = box("dialog.sizable[open] h3")
+                page.mouse.move(title["x"] + 20, title["y"] + 8)
+                page.mouse.down()
+                page.mouse.move(title["x"] - 40, title["y"] + 38, steps=4)
+                page.mouse.up()
+                self.assertAlmostEqual(box(dialog)["x"], after["x"] - 60, delta=3)
+                page.click("dialog[open] >> text=Fermer")
+                # la taille est retenue
+                page.click("#tools")
+                page.click("#toolmenu button:text-is('Comparer')")
+                page.click("dialog[open] button:text-is('Deux structures')")
+                self.assertAlmostEqual(box(dialog)["width"], after["width"], delta=2)
+                page.click("dialog[open] >> text=Fermer")
+
+                # discussion : le panneau s'élargit, son texte se copie
+                page.evaluate("""() => {
+                  chats.set($('#conns').value, {messages:[{role:'user', content:'les ventes ?'},
+                    {role:'assistant', content:'Voici :\\nSELECT 1;'}]});
+                  openChat();
+                }""")
+                width = box("#chat")["width"]
+                grip = box("#chatgrip")
+                page.mouse.move(grip["x"] + 3, 400)
+                page.mouse.down()
+                page.mouse.move(grip["x"] - 200, 400, steps=4)
+                page.mouse.up()
+                self.assertAlmostEqual(box("#chat")["width"], width + 203, delta=6)
+                page.click("#chatlog .copy >> nth=1")
+                self.assertEqual(page.evaluate("navigator.clipboard.readText()"), "Voici :\nSELECT 1;")
+                page.click("#chat button:text-is('Tout copier')")
+                self.assertIn("Moi :\nles ventes ?", page.evaluate("navigator.clipboard.readText()"))
+                page.click("#chat button[title='Agrandir ou réduire']")
+                self.assertEqual(box("#chat")["width"], 1280)
+                page.screenshot(path=str(HOME / "discussion.png"))
                 self.assertEqual(errors, [])
                 browser.close()
         finally:
