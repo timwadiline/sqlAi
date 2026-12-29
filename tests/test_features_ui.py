@@ -263,6 +263,23 @@ class Features(unittest.TestCase):
                 self.assertEqual(page.input_value("#sql").strip(), script.strip())
                 self.assertEqual(page.eval_on_selector("#conns", "s => s.selectedOptions[0].textContent"), "test")
 
+                # B vide : le dire clairement
+                page.evaluate("""async path => {
+                  const cfg = {name:'vide', kind:'sqlite', database:path, create:true};
+                  const {id} = await api('connect', cfg);
+                  conns.set(id, {cfg}); $('#conns').append(new Option('vide', id)); await loadSchema(id);
+                }""", str(HOME / "vide.db"))
+                page.select_option("#conns", label="dev")
+                compare("Deux bases (données)")
+                self.assertEqual(page.eval_on_selector_all("dialog[open] select",
+                                 "s => s.map(x => x.selectedOptions[0].textContent)"), ["dev (local)", "test (local)"])
+                page.locator("dialog[open] select").nth(1).select_option(label="vide (local)")
+                self.assertIn("0 table(s)", page.inner_text("dialog[open]"))
+                page.click("dialog[open] button:text-is('Comparer')")
+                page.wait_for_selector("dialog[open] >> text=elle est vide")
+                page.screenshot(path=str(HOME / "vide.png"))
+                page.click("dialog[open] >> text=Fermer")
+
                 # une table ignorée n'est ni lue ni mentionnée comme différente
                 page.select_option("#conns", label="dev")
                 compare("Deux structures")

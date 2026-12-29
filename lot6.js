@@ -19,6 +19,22 @@ function tablesOf(id) {
   return (c.schema || []).filter(t => c.cfg.kind !== 'mysql' || !c.cfg.database || t.schema === c.cfg.database);
 }
 const oneLine = text => String(text).replace(/\s+/g, ' ');
+const namesOf = id => [...new Set(tablesOf(id).filter(t => t.type === 'table').map(t => t.name))];
+// Proposer d'office en B la connexion qui ressemble le plus à A.
+function closest(list, first) {
+  const mine = new Set(namesOf(first)), shared = id => namesOf(id).filter(n => mine.has(n)).length;
+  return list.map(([id]) => id).filter(id => id !== first).sort((a, b) => shared(b) - shared(a))[0];
+}
+// Sous chaque choix : quelle base est lue, et combien elle a de tables.
+function describe(select) {
+  const info = el('small', {style:'display:block;overflow-wrap:anywhere'});
+  info.update = () => {
+    const {cfg} = conns.get(select.value), where = cfg.kind === 'sqlite' ? cfg.database : [cfg.host || 'localhost', cfg.database].filter(Boolean).join(' / ');
+    info.textContent = `${cfg.kind} · ${where} · ${namesOf(select.value).length} table(s)`;
+  };
+  info.update();
+  return info;
+}
 
 /* Choisir quoi comparer : des cases à cocher et des noms à ignorer (avec *) */
 function tablePicker(first, second, types) {
@@ -191,13 +207,14 @@ function onlyChosen(schema, s, keep) {
     columns:s.columns.filter(table), checks:s.checks.filter(table), views:s.views.filter(v => keep(v.name))}];
 }
 function compareSchemas() {
-  const list = needTwo(), first = connectionSelect(list, $('#conns').value), second = connectionSelect(list, list.find(([id]) => id !== first.value)[0]);
+  const list = needTwo(), first = connectionSelect(list, $('#conns').value), second = connectionSelect(list, closest(list, first.value));
+  const aboutA = describe(first), aboutB = describe(second), refresh = () => { aboutA.update(); aboutB.update(); };
   const out = el('div', {style:'max-height:40vh;overflow:auto;margin-top:8px'}), use = el('button', {textContent:'Script dans un onglet', hidden:true}), exports = exportBar();
   const picker = tablePicker(first, second, ['table', 'view']);
   const reset = () => { exports.offer(null); out.replaceChildren(); use.hidden = true; };  // ne pas exporter l'ancienne comparaison
-  first.onchange = second.onchange = () => { reset(); picker.fill(); };
+  first.onchange = second.onchange = () => { reset(); refresh(); picker.fill(); };
   picker.onchoice = reset;
-  const d = modal('Comparer deux structures', el('label', {}, 'A : référence', first), el('label', {}, 'B : à mettre à jour', second), picker,
+  const d = modal('Comparer deux structures', el('label', {}, 'A : référence', first), aboutA, el('label', {}, 'B : à mettre à jour', second), aboutB, picker,
     el('small', {textContent:STRUCTURE_NOTE}), out, exports,
     el('p', {className:'actions'}, closeButton(), use, el('button', {className:'primary', textContent:'Comparer', onclick:guard(async () => {
       if (first.value === second.value) throw new Error('Choisissez deux connexions différentes.');
@@ -364,14 +381,15 @@ function dataScript(results, order, A, B) {
     B.kind === 'mysql' ? 'START TRANSACTION;' : 'BEGIN;', ...deletes, ...inserts, ...updates, ...after, 'COMMIT;'].join('\n');
 }
 function compareData() {
-  const list = needTwo(), first = connectionSelect(list, $('#conns').value), second = connectionSelect(list, list.find(([id]) => id !== first.value)[0]);
+  const list = needTwo(), first = connectionSelect(list, $('#conns').value), second = connectionSelect(list, closest(list, first.value));
+  const aboutA = describe(first), aboutB = describe(second), refresh = () => { aboutA.update(); aboutB.update(); };
   const picker = tablePicker(first, second, ['table']);
   const ignored = el('input', {value:stored('sqlai-ignore-columns'), placeholder:'ex. updated_at *_modifie_le'});
   const out = el('div', {style:'max-height:40vh;overflow:auto;margin-top:8px'}), exports = exportBar(), progress = el('p');
   const use = el('button', {textContent:'Script dans un onglet', hidden:true});
   let run = 0;  // un nouveau choix abandonne la comparaison en cours
   const reset = () => { run++; exports.offer(null); out.replaceChildren(); progress.textContent = ''; use.hidden = true; go.disabled = false; };
-  first.onchange = second.onchange = () => { reset(); picker.fill(); };
+  first.onchange = second.onchange = () => { reset(); refresh(); picker.fill(); };
   picker.onchoice = reset;
   ignored.oninput = () => { stored('sqlai-ignore-columns', ignored.value); reset(); };
 
@@ -406,8 +424,13 @@ function compareData() {
     const different = compared.filter(([, r]) => r.counts.added + r.counts.removed + r.counts.changed);
     const missed = all.length - compared.length;
     progress.textContent = `${compared.length} table(s) comparée(s), ${different.length} avec des différences${missed ? `, ${missed} non comparée(s) (voir la remarque)` : ''}.`;
+    const summary = grille(summaryColumns, all.map(summaryRow));
+    summary.querySelectorAll('td:last-child').forEach(td => td.style.cssText = 'white-space:normal;min-width:140px');
+    // Aucune table en face : le plus souvent, B n'est pas la base voulue.
+    const theirs = namesOf(ids[1]), none = !compared.length && !names.some(n => theirs.includes(n));
     out.replaceChildren(...(!different.length && !missed ? [el('p', {textContent:'✓ Mêmes données dans les tables comparées.'})] : []),
-      grille(summaryColumns, all.map(summaryRow)), ...different.map(([name, r]) => details(name, r, A, B)));
+      ...(none ? [el('p', {className:'err', textContent:`La base B « ${B.name} » ne contient aucune de ces tables (${theirs.length ? 'elle contient : ' + theirs.slice(0, 10).join(', ') + (theirs.length > 10 ? '…' : '') : 'elle est vide'}). Vérifiez le choix de B. Si elle doit recevoir les tables de A, comparez d’abord les structures et exécutez le script.`})] : []),
+      summary, ...different.map(([name, r]) => details(name, r, A, B)));
 
     let links = [];
     try { links = (await api('structure', {id:ids[1]})).foreign_keys; } catch { /* ordre des tables inchangé */ }
@@ -434,7 +457,7 @@ function compareData() {
     if (script.length > 400000) out.prepend(el('p', {textContent:'Script trop long pour un onglet : utilisez « Script SQL » ci-dessous.'}));
     use.onclick = () => { d.close(); openScript(ids[1], script, 'Synchronisation'); };
   })});
-  const d = modal('Comparer les données', el('label', {}, 'A : référence', first), el('label', {}, 'B : à mettre à jour', second), picker,
+  const d = modal('Comparer les données', el('label', {}, 'A : référence', first), aboutA, el('label', {}, 'B : à mettre à jour', second), aboutB, picker,
     el('label', {}, 'Colonnes à ignorer', ignored),
     el('small', {textContent:'Lignes rapprochées par la clé primaire. Jusqu’à 100 000 lignes par table. Rien n’est modifié : le script est seulement proposé.'}),
     progress, out, exports, el('p', {className:'actions'}, closeButton(), use, go));

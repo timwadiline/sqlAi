@@ -508,7 +508,11 @@ def find(session, schema, name, same_schema=False):
     if session.kind != "mysql" and (same or (same_schema and schema)):
         return same[0] if same else None
     default = extras.default_schema_of(session)
-    return next((t for t in tables if t["schema"] == default), None)
+    found = next((t for t in tables if t["schema"] == default), None)
+    # Entre moteurs, une table rangée dans un autre schéma compte aussi, s'il n'y a aucun doute.
+    if not found and session.kind == "postgresql" and len(tables) == 1:
+        found = tables[0]
+    return found
 
 
 def data_table(source, data):
@@ -542,6 +546,9 @@ def data_table(source, data):
     if not columns:
         return {"skipped": "Aucune colonne commune à comparer."}
     notes = []
+    if source.kind != destination.kind and right["schema"] not in (left["schema"], "public", "main") \
+            and destination.kind == "postgresql":
+        notes.append(f"Dans B : {right['schema']}.{name}.")
     only_left = [c for c in mine if c not in theirs and not skip(c)]
     only_right = [c for c in theirs if c not in mine and not skip(c)]
     if only_left or only_right:
