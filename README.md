@@ -70,7 +70,13 @@ Une clé composée de plusieurs colonnes n'est suivie que sur la colonne cliqué
 - Favoris : « Dossier/Nom » les range ; export et import dans l'onglet Favoris.
 
 ## Comparer, copier, documenter
-- Outils > « Comparer » : deux structures, index et clés étrangères compris (avec script à relire ; export Excel, CSV, rapport HTML), deux résultats de SELECT, ou copie d'une table.
+- Outils > « Comparer » :
+  - **deux structures** : tables, colonnes, types, `NOT NULL`, valeurs par défaut, clés, index, contraintes `CHECK`, vues ;
+  - **deux bases (données)** : résumé par table des lignes ajoutées, en trop et modifiées (rapprochées par la clé primaire, 100 000 lignes au plus par table) ;
+  - **deux résultats** de SELECT, avec les lignes modifiées si une colonne sert de clé ;
+  - ou copie d'une table.
+
+  Tables et colonnes peuvent être ignorées (`tmp_*`). Les scripts proposés ne sont jamais exécutés seuls ; les suppressions sont commentées. Export Excel, CSV, rapport HTML, SQL.
 - « Documentation » : décrivez tables et colonnes, exportez en Markdown. Ces descriptions sont transmises
   à l'IA quand le mode IA est activé.
 

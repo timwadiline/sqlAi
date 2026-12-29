@@ -99,8 +99,8 @@ function formConfig() {
 const bTest = el('button', {type:'button', textContent:'Tester'});
 $('#form .actions').prepend(bTest);
 bTest.onclick = async () => {
-  $('#ferr').textContent = 'Test en cours…';
-  try { await api('test', formConfig()); $('#ferr').textContent = '✓ Connexion réussie'; } catch (e) { $('#ferr').textContent = e.message; }
+  formStatus('Test en cours…', 'wait');
+  try { await api('test', formConfig()); formStatus('✓ Connexion réussie', 'ok'); } catch (e) { formStatus(e.message); }
 };
 
 /* 4. Palette de commandes et raccourcis */
@@ -139,7 +139,7 @@ $('#form .actions').before(el('p', {className:'row'}, bOut, bIn));
 bOut.onclick = guard(async () => saveBlob('profils-sqlai.json', new Blob([JSON.stringify(await api('saved'), null, 2)], {type:'application/json'})));
 bIn.onclick = () => pickFile('.json', guard(async (name, text) => {
   const r = await api('import_profiles', {profiles:JSON.parse(text)});
-  $('#dlg').close(); await openDialog(); $('#ferr').textContent = r.count + ' profil(s) importé(s).';
+  $('#dlg').close(); await openDialog(); formStatus(r.count + ' profil(s) importé(s).', 'ok');
 }));
 document.head.append(el('style', {textContent:'.modal{max-height:90vh;overflow:auto}.modal .row input:not([type=checkbox]){flex:1;min-width:0}'}));
 rowButtons();

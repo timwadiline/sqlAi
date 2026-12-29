@@ -25,7 +25,7 @@ icon = here / "icons" / ("icon.icns" if sys.platform == "darwin" else "icon.ico"
 drivers += ["--icon", str(icon)]
 
 app = [str(here / "desktop.py"), "--name", "SQLai", "--noconfirm", *drivers]
-for name in ("index.html", "lot1.js", "lot2.js", "lot3.js", "ai.js", "lot4.js", "lot5.js"):
+for name in ("index.html", "lot1.js", "lot2.js", "lot3.js", "ai.js", "lot4.js", "lot5.js", "lot6.js"):
     app += ["--add-data", f"{here / name}{os.pathsep}."]
 if sys.platform == "win32":
     app += ["--onefile", "--windowed"]

@@ -1,4 +1,5 @@
 """Les nouveautés, dans un vrai navigateur (ignoré si Playwright n'est pas installé)."""
+import sqlite3
 import unittest
 
 from support import HOME, app, database
@@ -181,6 +182,102 @@ class Features(unittest.TestCase):
         finally:
             server.shutdown()
             server.server_close()
+
+    def test_data_comparison(self):
+        """Message de test en vert, lignes modifiées, comparaison des données de toute la base."""
+        reference, late = database(), database()
+        db = sqlite3.connect(late)
+        db.executescript("UPDATE clients SET ville='Nice' WHERE id=1; DELETE FROM commandes WHERE id=3;"
+                         "INSERT INTO commandes VALUES(9,1,1); CREATE TABLE tmp_x(a)")
+        db.close()
+        server = serve(app.Handler)
+        try:
+            with sync_playwright() as pw:
+                browser = pw.chromium.launch()
+                page = browser.new_page(viewport={"width": 1280, "height": 800}, accept_downloads=True)
+                errors = []
+                page.on("pageerror", lambda error: errors.append(str(error)))
+                page.goto(f"http://127.0.0.1:{server.server_address[1]}/#{app.TOKEN}")
+                page.wait_for_selector("#dlg[open]")
+
+                def colour():
+                    return page.eval_on_selector("#ferr", "e => getComputedStyle(e).color")
+
+                page.fill("#form [name=name]", "dev")
+                page.fill("#form [name=database]", str(HOME / "absent.db"))
+                page.click("#form button:text-is('Tester')")
+                page.wait_for_selector("#ferr >> text=introuvable")
+                red = colour()
+                page.fill("#form [name=database]", str(reference))
+                page.click("#form button:text-is('Tester')")
+                page.wait_for_selector("#ferr >> text=Connexion réussie")
+                self.assertNotEqual(colour(), red)
+                self.assertIn(colour(), ("rgb(26, 127, 55)", "rgb(74, 222, 128)"))  # thème clair ou sombre
+
+                for name, path in (("dev", reference), ("test", late)):
+                    if page.locator("#dlg").is_hidden():
+                        page.click("#new")
+                    page.fill("#form [name=name]", name)
+                    page.fill("#form [name=database]", str(path))
+                    page.uncheck("#form [name=save]")
+                    page.click("#submit")
+                    page.wait_for_selector("#dlg", state="hidden")
+                    page.wait_for_selector("#side details")
+                page.select_option("#conns", label="dev")
+
+                def compare(what):
+                    page.click("#tools")
+                    page.click("#toolmenu button:text-is('Comparer')")
+                    page.click(f"dialog[open] button:text-is('{what}')")
+
+                def export(label):
+                    with page.expect_download() as info:
+                        page.click(f"dialog[open] button:text-is('{label}')")
+                    return open(info.value.path(), "rb").read()
+
+                page.fill("#sql", "SELECT id, nom, ville FROM clients")
+                compare("Deux résultats")
+                page.click("dialog[open] button:text-is('Comparer')")
+                page.wait_for_selector("dialog[open] >> text=Lignes modifiées (1)")
+                self.assertTrue(page.is_visible("dialog[open] th:text-is('A (dev)')"))
+                self.assertIn("Modifiée · valeurs de B (test)", export("CSV").decode("utf-8-sig"))
+                page.select_option("dialog[open] label:has-text('Clé') select", "")
+                page.wait_for_selector("dialog[open] >> text=Lignes seulement dans B : 1")
+                page.click("dialog[open] >> text=Fermer")
+
+                compare("Deux bases (données)")
+                page.fill("dialog[open] label:has-text('Tables à ignorer') input", "tmp_*")
+                self.assertIn("2 sur 3", page.inner_text("dialog[open] summary"))
+                page.click("dialog[open] button:text-is('Comparer')")
+                page.wait_for_selector("dialog[open] >> text=2 table(s) comparée(s), 2 avec des différences.")
+                page.wait_for_selector("dialog[open] button:text-is('Script SQL')")
+                page.screenshot(path=str(HOME / "donnees.png"))
+                text = export("CSV").decode("utf-8-sig")
+                self.assertIn("clients,Modifiée,1,ville,Lyon,Nice", text.replace('"', ""))
+                self.assertEqual(export("Excel")[:2], b"PK")
+                self.assertIn("Résumé par table", export("Rapport HTML").decode())
+                script = export("Script SQL").decode()
+                self.assertIn('UPDATE "clients" SET "ville" = \'Lyon\' WHERE "id" = 1;', script)
+                self.assertIn('-- DELETE FROM "commandes" WHERE "id" = 9;', script)
+                page.click("dialog[open] button:text-is('Script dans un onglet')")
+                self.assertEqual(page.input_value("#sql").strip(), script.strip())
+                self.assertEqual(page.eval_on_selector("#conns", "s => s.selectedOptions[0].textContent"), "test")
+
+                # une table ignorée n'est ni lue ni mentionnée comme différente
+                page.select_option("#conns", label="dev")
+                compare("Deux structures")
+                page.click("dialog[open] button:text-is('Comparer')")
+                page.wait_for_selector("dialog[open] >> text=Structures identiques")
+                page.fill("dialog[open] label:has-text('Tables à ignorer') input", "")
+                page.click("dialog[open] button:text-is('Comparer')")
+                page.wait_for_selector("dialog[open] >> text=Table en trop dans B")
+                page.screenshot(path=str(HOME / "structures.png"))
+                self.assertEqual(errors, [])
+                browser.close()
+        finally:
+            server.shutdown()
+            server.server_close()
+            app.SESSIONS.clear()
 
 
 if __name__ == "__main__":

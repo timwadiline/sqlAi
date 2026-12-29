@@ -419,6 +419,7 @@ def load_features():
     sys.modules.setdefault("app", sys.modules[__name__])
     import advanced
     import ai
+    import compare
     import engines
     import extras
     import features
@@ -430,6 +431,7 @@ def load_features():
     SESSION_ACTIONS.update(ai.SESSION)
     GLOBAL_ACTIONS.update(extras.GLOBAL)
     SESSION_ACTIONS.update(extras.SESSION)
+    SESSION_ACTIONS.update(compare.SESSION)
 
 
 def main():
